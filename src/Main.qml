@@ -1,0 +1,480 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+import OmarchyCut
+
+// A plain toplevel window with a small minimum size, so Hyprland can tile,
+// float, move and resize it like every other window.
+ApplicationWindow {
+    id: win
+    width: 1280
+    height: 820
+    minimumWidth: 480
+    minimumHeight: 360
+    visible: true
+    title: project.hasTimeline ? (project.dirty ? "• " : "") + project.title + " — Omarchy Cut" : "Omarchy Cut"
+    color: "#0e0e10"
+
+    Material.theme: Material.Dark
+    Material.accent: theme.accent
+    Material.roundedScale: theme.radius
+
+    property bool helpVisible: false
+    property bool closing: false
+    // Runs once a save picked in the dialog succeeds.
+    property var afterSave: null
+    // What to do once the user agrees to lose unsaved changes.
+    property var pendingAction: null
+
+    function showMessage(text, isError) {
+        toast.text = text
+        toast.isError = !!isError
+        toast.open()
+        toastTimer.restart()
+    }
+    function hasUnsavedWork() { return (project.hasTimeline && project.dirty) || exporter.running }
+    function whenSafe(action) {
+        if (!hasUnsavedWork()) {
+            action()
+            return
+        }
+        pendingAction = action
+        discardDialog.open()
+    }
+    function quit() {
+        whenSafe(() => {
+            exporter.cancel()
+            win.closing = true
+            Qt.quit()
+        })
+    }
+    function suggestedPath(suffix) {
+        const base = project.path !== "" ? project.path.replace(/\.mlt$/i, "") : ""
+        return base !== "" ? base + suffix : ""
+    }
+    function save() {
+        if (!project.hasTimeline)
+            return
+        if (project.path === "")
+            picker.saveFile("save", qsTr("Save project"), "project", "")
+        else if (project.save())
+            showMessage(qsTr("Saved %1").arg(project.title))
+    }
+    function saveAs() {
+        if (project.hasTimeline)
+            picker.saveFile("save", qsTr("Save project as"), "project", project.path)
+    }
+    function exportVideo() {
+        if (!project.hasTimeline || exporter.running)
+            return
+        picker.saveFile("export", qsTr("Export video"), "video", suggestedPath(".mp4"))
+    }
+    function openFile(path) {
+        if (/\.mlt$/i.test(path))
+            whenSafe(() => project.open(path))
+        else if (project.hasTimeline)
+            project.addMedia(path, timeline.selectedTrack)
+        else
+            project.open(path)
+    }
+    function seekEdit(direction) {
+        const points = project.editPoints
+        const here = player.position
+        if (direction > 0) {
+            for (let i = 0; i < points.length; ++i)
+                if (points[i] > here) { player.seek(points[i]); return }
+            player.seek(project.length - 1)
+        } else {
+            for (let i = points.length - 1; i >= 0; --i)
+                if (points[i] < here) { player.seek(points[i]); return }
+            player.seek(0)
+        }
+    }
+    function splitHere() {
+        const here = player.position
+        if (timeline.selectedTrack >= 0 && project.clipAt(timeline.selectedTrack, here) >= 0)
+            project.split(timeline.selectedTrack, here)
+        else
+            project.splitAll(here)
+    }
+    function removeSelected(ripple) {
+        if (timeline.selectedTrack < 0 || timeline.selectedClip < 0)
+            return
+        if (ripple)
+            project.rippleDelete(timeline.selectedTrack, timeline.selectedClip)
+        else
+            project.lift(timeline.selectedTrack, timeline.selectedClip)
+        timeline.selectedClip = -1
+    }
+
+    onClosing: close => {
+        if (closing || !hasUnsavedWork())
+            return
+        close.accepted = false
+        quit()
+    }
+
+    Connections {
+        target: picker
+        function onPicked(purpose, paths) {
+            if (purpose === "open") {
+                win.openFile(paths[0])
+            } else if (purpose === "add") {
+                for (let i = 0; i < paths.length; ++i)
+                    project.addMedia(paths[i], timeline.selectedTrack)
+            } else if (purpose === "save") {
+                const next = win.afterSave
+                win.afterSave = null
+                if (project.saveAs(paths[0])) {
+                    win.showMessage(qsTr("Saved %1").arg(project.title))
+                    if (next)
+                        next()
+                }
+            } else if (purpose === "export") {
+                exporter.start(paths[0])
+            }
+        }
+        function onFailed(message) { win.showMessage(message, true) }
+    }
+    Connections {
+        target: project
+        function onErrorOccurred(message) { win.showMessage(message, true) }
+        function onTractorReplaced() { timeline.selectedClip = -1 }
+        function onPathChanged() { if (project.path === "") timeline.selectedTrack = -1 }
+    }
+    Connections {
+        target: exporter
+        function onFailed(message) { win.showMessage(message, true) }
+        function onFinished(output) { win.showMessage(qsTr("Exported %1").arg(output)) }
+    }
+
+    // Every key, application-wide. Buttons never take focus, so Space always
+    // reaches the player.
+    Shortcut { sequences: ["?", "Shift+?", "F1"]; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
+    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; onActivated: { if (win.helpVisible) win.helpVisible = false; else timeline.selectedClip = -1 } }
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.quit() }
+    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: player.toggle() }
+    Shortcut { sequence: "K"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(0) }
+    Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(1) }
+    Shortcut { sequence: "J"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(-1) }
+    Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(1) }
+    Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(-1) }
+    Shortcut { sequence: "Shift+Right"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(Math.round(project.fps)) }
+    Shortcut { sequence: "Shift+Left"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(-Math.round(project.fps)) }
+    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; onActivated: win.seekEdit(1) }
+    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; onActivated: win.seekEdit(-1) }
+    Shortcut { sequence: "Home"; context: Qt.ApplicationShortcut; onActivated: player.seek(0) }
+    Shortcut { sequence: "End"; context: Qt.ApplicationShortcut; onActivated: player.seek(project.length - 1) }
+    Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; onActivated: win.splitHere() }
+    Shortcut { sequences: ["Delete", "Backspace"]; context: Qt.ApplicationShortcut; onActivated: win.removeSelected(false) }
+    Shortcut { sequences: ["Shift+Delete", "Shift+Backspace", "X"]; context: Qt.ApplicationShortcut; onActivated: win.removeSelected(true) }
+    Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; onActivated: project.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; context: Qt.ApplicationShortcut; onActivated: project.redo() }
+    Shortcut { sequences: [StandardKey.Open]; context: Qt.ApplicationShortcut; onActivated: picker.openFiles("open", qsTr("Open a project or media"), "any", false) }
+    Shortcut { sequences: ["A", "Ctrl+I"]; context: Qt.ApplicationShortcut; onActivated: picker.openFiles("add", qsTr("Add media to the timeline"), "media", true) }
+    Shortcut { sequences: [StandardKey.Save]; context: Qt.ApplicationShortcut; onActivated: win.save() }
+    Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: win.saveAs() }
+    Shortcut { sequences: ["Ctrl+E", "E"]; context: Qt.ApplicationShortcut; onActivated: win.exportVideo() }
+    Shortcut { sequences: ["=", "+", "Ctrl+="]; context: Qt.ApplicationShortcut; onActivated: timeline.zoom(1.5) }
+    Shortcut { sequences: ["-", "Ctrl+-"]; context: Qt.ApplicationShortcut; onActivated: timeline.zoom(1 / 1.5) }
+    Shortcut { sequences: ["0", "\\"]; context: Qt.ApplicationShortcut; onActivated: timeline.fit() }
+    Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; onActivated: { const t = project.addTrack(false); if (t >= 0) timeline.selectedTrack = t } }
+    Shortcut { sequence: "Shift+T"; context: Qt.ApplicationShortcut; onActivated: { const t = project.addTrack(true); if (t >= 0) timeline.selectedTrack = t } }
+    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; onActivated: project.toggleHidden(timeline.selectedTrack) }
+    Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; onActivated: project.toggleMuted(timeline.selectedTrack) }
+
+    Item {
+        anchors.fill: parent
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            // Header: project, export progress, and the few actions that
+            // also have keys.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                color: "#141417"
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 8
+                    spacing: 4
+                    Label {
+                        text: project.hasTimeline ? (project.dirty ? "• " : "") + project.title : "Omarchy Cut"
+                        font.pixelSize: 15
+                        font.bold: true
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        visible: project.hasTimeline
+                        text: qsTr("%1×%2 · %3 fps").arg(project.width).arg(project.height)
+                              .arg(project.fps.toLocaleString(Qt.locale(), 'f', project.fps % 1 === 0 ? 0 : 2))
+                        color: "#8c8c95"
+                        font.pixelSize: 12
+                        Layout.rightMargin: 8
+                    }
+                    RowLayout {
+                        visible: exporter.running
+                        spacing: 6
+                        ProgressBar {
+                            value: exporter.progress
+                            Layout.preferredWidth: 120
+                        }
+                        Label {
+                            text: qsTr("Exporting %1%").arg(Math.round(exporter.progress * 100))
+                            font.pixelSize: 12
+                        }
+                        ToolButton {
+                            text: qsTr("Cancel")
+                            focusPolicy: Qt.NoFocus
+                            onClicked: exporter.cancel()
+                        }
+                    }
+                    ToolButton { text: qsTr("Open"); focusPolicy: Qt.NoFocus; onClicked: picker.openFiles("open", qsTr("Open a project or media"), "any", false) }
+                    ToolButton { text: qsTr("Add"); focusPolicy: Qt.NoFocus; onClicked: picker.openFiles("add", qsTr("Add media to the timeline"), "media", true) }
+                    ToolButton { text: qsTr("Save"); focusPolicy: Qt.NoFocus; enabled: project.hasTimeline; onClicked: win.save() }
+                    ToolButton { text: qsTr("Export"); focusPolicy: Qt.NoFocus; enabled: project.hasTimeline && !exporter.running; onClicked: win.exportVideo() }
+                    ToolButton { text: "?"; focusPolicy: Qt.NoFocus; onClicked: win.helpVisible = !win.helpVisible }
+                }
+            }
+
+            SplitView {
+                orientation: Qt.Vertical
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                // Preview.
+                Item {
+                    SplitView.fillHeight: true
+                    SplitView.minimumHeight: 120
+
+                    Rectangle { anchors.fill: parent; color: "#08080a" }
+                    VideoOutput {
+                        id: video
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        source: player
+                        aspect: project.displayAspect
+                    }
+                    Rectangle {
+                        visible: project.hasTimeline
+                        x: video.x + video.pictureRect.x - 1
+                        y: video.y + video.pictureRect.y - 1
+                        width: video.pictureRect.width + 2
+                        height: video.pictureRect.height + 2
+                        color: "transparent"
+                        border.color: "#1f1f24"
+                    }
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 10
+                        visible: !project.hasTimeline
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: qsTr("Drop a video or an MLT project here")
+                            font.pixelSize: 18
+                            color: "#cfcfd4"
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: qsTr("or press Ctrl+O to open one. Shotcut projects open as they are.")
+                            color: "#8c8c95"
+                        }
+                    }
+                    Label {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottomMargin: 14
+                        visible: player.error !== ""
+                        text: player.error
+                        color: "#ff6b6b"
+                        wrapMode: Text.WordWrap
+                        width: Math.min(implicitWidth, parent.width - 40)
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    DropArea {
+                        id: drop
+                        anchors.fill: parent
+                        onDropped: event => {
+                            const paths = []
+                            for (let i = 0; i < event.urls.length; ++i) {
+                                const url = event.urls[i].toString()
+                                if (url.startsWith("file://"))
+                                    paths.push(decodeURIComponent(url.substring(7)))
+                            }
+                            if (paths.length === 0)
+                                return
+                            if (paths.length === 1)
+                                win.openFile(paths[0])
+                            else
+                                for (let i = 0; i < paths.length; ++i)
+                                    if (!/\.mlt$/i.test(paths[i]))
+                                        project.hasTimeline ? project.addMedia(paths[i], timeline.selectedTrack) : project.open(paths[i])
+                            event.accept(Qt.CopyAction)
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: drop.containsDrag
+                        color: "transparent"
+                        border.color: theme.accent
+                        border.width: 2
+                    }
+                }
+
+                // Transport and timeline.
+                ColumnLayout {
+                    SplitView.preferredHeight: 300
+                    SplitView.minimumHeight: 120
+                    spacing: 0
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        color: "#141417"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 12
+                            spacing: 8
+                            ToolButton {
+                                focusPolicy: Qt.NoFocus
+                                enabled: project.hasTimeline
+                                implicitWidth: 40
+                                contentItem: Icon { name: player.playing ? "pause" : "play"; color: theme.accent }
+                                onClicked: player.toggle()
+                                ToolTip.visible: hovered
+                                ToolTip.text: player.playing ? qsTr("Pause (Space)") : qsTr("Play (Space)")
+                            }
+                            Label {
+                                text: project.timecode(player.position) + "  /  " + project.timecode(project.length)
+                                font.family: "monospace"
+                                font.pixelSize: 13
+                            }
+                            Label {
+                                visible: player.playing && player.speed !== 1
+                                text: qsTr("%1×").arg(player.speed.toLocaleString(Qt.locale(), 'f', 0))
+                                color: theme.accent
+                                font.bold: true
+                            }
+                            Item { Layout.fillWidth: true }
+                            Label {
+                                visible: timeline.selectedTrack >= 0
+                                text: qsTr("Track %1").arg(timeline.trackName(timeline.selectedTrack))
+                                color: "#8c8c95"
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                text: qsTr("Press ? for shortcuts")
+                                color: "#66666e"
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+
+                    TimelinePanel {
+                        id: timeline
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+                }
+            }
+        }
+
+        HelpOverlay {
+            anchors.fill: parent
+            visible: win.helpVisible
+            onDismissed: win.helpVisible = false
+        }
+    }
+
+    Dialog {
+        id: discardDialog
+        anchors.centerIn: parent
+        modal: true
+        title: exporter.running ? qsTr("An export is still running") : qsTr("Unsaved changes")
+        width: Math.min(440, win.width - 32)
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: exporter.running ? qsTr("Stop the export and continue?")
+                                   : qsTr("%1 has changes that are not saved.").arg(project.title)
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Save")
+                visible: !exporter.running
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                focusPolicy: Qt.NoFocus
+            }
+            Button {
+                text: exporter.running ? qsTr("Stop export") : qsTr("Discard")
+                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                focusPolicy: Qt.NoFocus
+            }
+            Button {
+                text: qsTr("Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                focusPolicy: Qt.NoFocus
+            }
+            onAccepted: {
+                // Save, then carry on with what was asked.
+                const action = win.pendingAction
+                win.pendingAction = null
+                discardDialog.close()
+                if (project.path !== "") {
+                    if (project.save() && action)
+                        action()
+                } else {
+                    win.afterSave = action
+                    win.save()
+                }
+            }
+            onRejected: { win.pendingAction = null; discardDialog.close() }
+            onClicked: button => {
+                if (button.DialogButtonBox.buttonRole === DialogButtonBox.DestructiveRole) {
+                    const action = win.pendingAction
+                    win.pendingAction = null
+                    discardDialog.close()
+                    exporter.cancel()
+                    project.close()
+                    if (action)
+                        action()
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: toast
+        property string text: ""
+        property bool isError: false
+        x: (win.width - width) / 2
+        y: win.height - height - 24
+        width: Math.min(toastLabel.implicitWidth + 32, win.width - 32)
+        padding: 12
+        closePolicy: Popup.CloseOnPressOutside
+        background: Rectangle {
+            color: toast.isError ? "#3a1416" : "#1c1c21"
+            border.color: toast.isError ? "#ff6b6b" : theme.accent
+            radius: Math.min(6, theme.radius)
+        }
+        Label {
+            id: toastLabel
+            width: parent.width
+            text: toast.text
+            wrapMode: Text.WordWrap
+        }
+        Timer {
+            id: toastTimer
+            interval: toast.isError ? 7000 : 2500
+            onTriggered: toast.close()
+        }
+    }
+}

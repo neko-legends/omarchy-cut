@@ -1,0 +1,476 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// The multitrack timeline: a ruler to scrub on, one row per track, and the
+// playhead. Clips move by dragging and trim by dragging their edges; every
+// change goes through the project, so it is one undo step and the preview
+// redraws.
+Item {
+    id: timeline
+
+    property int selectedTrack: -1
+    property int selectedClip: -1
+    property real framePixels: 1
+    property bool fitted: true
+    readonly property int headerWidth: 136
+    readonly property int rulerHeight: 26
+    readonly property int videoRowHeight: 56
+    readonly property int audioRowHeight: 44
+    readonly property int length: project.length
+    readonly property var tracks: project.tracks
+    readonly property color accent: theme.accent
+
+    signal emptyClicked()
+
+    function fit() {
+        framePixels = Math.max(0.005, (flick.width - 48) / Math.max(1, length))
+        fitted = true
+        flick.contentX = 0
+    }
+    function zoom(factor, anchorX) {
+        if (anchorX === undefined)
+            anchorX = Math.max(0, player.position * framePixels - flick.contentX)
+        const frame = (flick.contentX + anchorX) / framePixels
+        framePixels = Math.max(0.005, Math.min(40, framePixels * factor))
+        fitted = false
+        flick.contentX = Math.max(0, frame * framePixels - anchorX)
+    }
+    function frameAt(x) { return Math.max(0, Math.round(x / framePixels)) }
+    function rowHeight(track) { return track && track.audio ? audioRowHeight : videoRowHeight }
+    function rowTop(row) {
+        let y = rulerHeight
+        for (let i = 0; i < row && i < tracks.length; ++i)
+            y += rowHeight(tracks[i])
+        return y
+    }
+    function rowAt(y) {
+        let top = rulerHeight
+        for (let i = 0; i < tracks.length; ++i) {
+            top += rowHeight(tracks[i])
+            if (y < top)
+                return i
+        }
+        return tracks.length - 1
+    }
+    // Snaps a frame to the playhead or any clip edge within 8 pixels.
+    function snap(frame) {
+        let best = frame, distance = 8 / framePixels
+        const points = project.editPoints.concat([player.position])
+        for (let i = 0; i < points.length; ++i) {
+            const d = Math.abs(points[i] - frame)
+            if (d < distance) {
+                distance = d
+                best = points[i]
+            }
+        }
+        return best
+    }
+    function trackName(index) {
+        for (let i = 0; i < tracks.length; ++i)
+            if (tracks[i].index === index)
+                return tracks[i].name
+        return ""
+    }
+
+    onWidthChanged: if (fitted) fit()
+    onLengthChanged: if (fitted) fit()
+
+    // Keep the playhead in view while playing, a page at a time.
+    Connections {
+        target: player
+        function onPositionChanged() {
+            if (!player.playing && !scrubber.pressed)
+                return
+            const x = player.position * timeline.framePixels
+            if (x > flick.contentX + flick.width - 24 || x < flick.contentX)
+                flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, x - 24))
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#121215"
+    }
+
+    // Track headers, scrolled with the rows.
+    Item {
+        id: headers
+        width: timeline.headerWidth
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        clip: true
+
+        Rectangle {
+            width: parent.width
+            height: timeline.rulerHeight
+            color: "#18181c"
+            z: 2
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                text: project.timecode(player.position)
+                font.family: "monospace"
+                font.pixelSize: 12
+                color: "#cfcfd4"
+            }
+        }
+
+        Column {
+            y: timeline.rulerHeight - flick.contentY
+            width: parent.width
+            Repeater {
+                model: timeline.tracks
+                delegate: Rectangle {
+                    required property var modelData
+                    width: headers.width
+                    height: timeline.rowHeight(modelData)
+                    color: timeline.selectedTrack === modelData.index ? "#24242a" : "#18181c"
+                    border.color: "#26262c"
+
+                    Rectangle {
+                        visible: timeline.selectedTrack === modelData.index
+                        width: 3
+                        height: parent.height
+                        color: timeline.accent
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            timeline.selectedTrack = modelData.index
+                            timeline.selectedClip = -1
+                        }
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 4
+                        spacing: 0
+                        Label {
+                            text: modelData.name
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: modelData.hidden || modelData.muted ? "#77777f" : "#e4e4e8"
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        ToolButton {
+                            visible: !modelData.audio
+                            focusPolicy: Qt.NoFocus
+                            implicitWidth: 30
+                            implicitHeight: 30
+                            padding: 0
+                            onClicked: project.toggleHidden(modelData.index)
+                            contentItem: Icon {
+                                name: modelData.hidden ? "eyeOff" : "eye"
+                                color: modelData.hidden ? "#77777f" : "#cfcfd4"
+                            }
+                            ToolTip.visible: hovered
+                            ToolTip.text: modelData.hidden ? qsTr("Show track (H)") : qsTr("Hide track (H)")
+                        }
+                        ToolButton {
+                            focusPolicy: Qt.NoFocus
+                            implicitWidth: 30
+                            implicitHeight: 30
+                            padding: 0
+                            onClicked: project.toggleMuted(modelData.index)
+                            contentItem: Icon {
+                                name: modelData.muted ? "speakerOff" : "speaker"
+                                color: modelData.muted ? "#77777f" : "#cfcfd4"
+                            }
+                            ToolTip.visible: hovered
+                            ToolTip.text: modelData.muted ? qsTr("Unmute track (M)") : qsTr("Mute track (M)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Flickable {
+        id: flick
+        anchors.left: headers.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: Math.max(width, timeline.length * timeline.framePixels + width / 2)
+        contentHeight: Math.max(height, timeline.rowTop(timeline.tracks.length) + 24)
+        interactive: false
+
+        ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        // Wheel scrolls through time, Ctrl+wheel zooms at the pointer, and
+        // Shift+wheel scrolls between tracks.
+        WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: event => timeline.zoom(event.angleDelta.y > 0 ? 1.25 : 0.8, point.position.x)
+        }
+        WheelHandler {
+            acceptedModifiers: Qt.NoModifier
+            onWheel: event => {
+                const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - delta))
+            }
+        }
+        WheelHandler {
+            acceptedModifiers: Qt.ShiftModifier
+            onWheel: event => flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - event.angleDelta.y))
+        }
+
+        // Clicking empty track space moves the playhead there and picks the track.
+        MouseArea {
+            width: flick.contentWidth
+            height: flick.contentHeight
+            onPressed: mouse => {
+                const row = timeline.rowAt(mouse.y)
+                if (row >= 0 && mouse.y > timeline.rulerHeight)
+                    timeline.selectedTrack = timeline.tracks[row].index
+                timeline.selectedClip = -1
+                player.seek(timeline.frameAt(mouse.x))
+                timeline.emptyClicked()
+            }
+            onPositionChanged: mouse => { if (pressed) player.seek(timeline.frameAt(mouse.x)) }
+        }
+
+        // Rows and their clips.
+        Repeater {
+            model: timeline.tracks
+            delegate: Item {
+                id: row
+                required property var modelData
+                required property int index
+                y: timeline.rowTop(index)
+                width: flick.contentWidth
+                height: timeline.rowHeight(modelData)
+                z: 1
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: timeline.selectedTrack === row.modelData.index ? "#17171b" : "transparent"
+                    border.color: "#1f1f24"
+                }
+
+                Repeater {
+                    model: row.modelData.clips
+                    delegate: Rectangle {
+                        id: clipItem
+                        required property var modelData
+                        readonly property bool selected: timeline.selectedTrack === row.modelData.index
+                                                         && timeline.selectedClip === modelData.index
+                        // Live offsets while dragging, in frames and rows.
+                        property int moveFrames: 0
+                        property int moveRows: 0
+                        property int trimLeft: 0
+                        property int trimRight: 0
+
+                        x: (modelData.start + moveFrames + trimLeft) * timeline.framePixels
+                        y: 3 + (moveRows === 0 ? 0 : timeline.rowTop(row.index + moveRows) - timeline.rowTop(row.index))
+                        z: moveFrames !== 0 || moveRows !== 0 ? 10 : 1
+                        width: Math.max(2, (modelData.length - trimLeft + trimRight) * timeline.framePixels - 1)
+                        height: row.height - 6
+                        radius: Math.min(4, theme.radius)
+                        color: row.modelData.audio ? "#1d3a30" : "#2b3550"
+                        opacity: (row.modelData.hidden || row.modelData.muted) ? 0.5 : 1
+                        border.width: selected ? 2 : 1
+                        border.color: selected ? timeline.accent : Qt.lighter(color, 1.4)
+                        clip: true
+
+                        Label {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 6
+                            text: clipItem.modelData.name
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                            color: "#f2f2f5"
+                            visible: clipItem.width > 30
+                        }
+                        Label {
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 6
+                            text: project.timecode(clipItem.modelData.length - clipItem.trimLeft + clipItem.trimRight)
+                            font.pixelSize: 10
+                            font.family: "monospace"
+                            color: "#b9b9c2"
+                            visible: clipItem.width > 90 && row.height > 50
+                        }
+
+                        MouseArea {
+                            id: body
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            preventStealing: true
+                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            property real pressX: 0
+                            property real pressY: 0
+                            onPressed: mouse => {
+                                timeline.selectedTrack = row.modelData.index
+                                timeline.selectedClip = clipItem.modelData.index
+                                const p = mapToItem(flick.contentItem, mouse.x, mouse.y)
+                                pressX = p.x
+                                pressY = p.y
+                            }
+                            onPositionChanged: mouse => {
+                                const p = mapToItem(flick.contentItem, mouse.x, mouse.y)
+                                const start = clipItem.modelData.start
+                                let frames = Math.round((p.x - pressX) / timeline.framePixels)
+                                // Either edge may snap; take whichever is closer.
+                                const startSnap = timeline.snap(start + frames) - start
+                                const endSnap = timeline.snap(start + clipItem.modelData.length + frames) - start - clipItem.modelData.length
+                                frames = Math.abs(startSnap - frames) <= Math.abs(endSnap - frames) ? startSnap : endSnap
+                                clipItem.moveFrames = Math.max(-start, frames)
+                                // Clips change tracks only among tracks of their kind.
+                                const target = timeline.rowAt(p.y)
+                                clipItem.moveRows = timeline.tracks[target].audio === row.modelData.audio ? target - row.index : 0
+                            }
+                            onReleased: {
+                                const frames = clipItem.moveFrames, rows = clipItem.moveRows
+                                clipItem.moveFrames = 0
+                                clipItem.moveRows = 0
+                                if (frames === 0 && rows === 0)
+                                    return
+                                const toTrack = timeline.tracks[row.index + rows].index
+                                if (project.moveClip(row.modelData.index, clipItem.modelData.index, toTrack, clipItem.modelData.start + frames))
+                                    timeline.selectedTrack = toTrack
+                                timeline.selectedClip = project.clipAt(toTrack, clipItem.modelData.start + frames)
+                            }
+                            onCanceled: { clipItem.moveFrames = 0; clipItem.moveRows = 0 }
+                        }
+
+                        // Trim handles on both edges.
+                        Repeater {
+                            model: ["left", "right"]
+                            delegate: MouseArea {
+                                required property string modelData
+                                readonly property bool isLeft: modelData === "left"
+                                width: 7
+                                height: parent.height
+                                x: isLeft ? 0 : parent.width - width
+                                preventStealing: true
+                                hoverEnabled: true
+                                cursorShape: Qt.SizeHorCursor
+                                property real pressX: 0
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: timeline.accent
+                                    opacity: parent.containsMouse || parent.pressed ? 0.8 : 0
+                                }
+                                onPressed: mouse => {
+                                    timeline.selectedTrack = row.modelData.index
+                                    timeline.selectedClip = clipItem.modelData.index
+                                    pressX = mapToItem(flick.contentItem, mouse.x, 0).x
+                                }
+                                onPositionChanged: mouse => {
+                                    if (!pressed)
+                                        return
+                                    const c = clipItem.modelData
+                                    const dx = mapToItem(flick.contentItem, mouse.x, 0).x - pressX
+                                    let frames = Math.round(dx / timeline.framePixels)
+                                    if (isLeft) {
+                                        frames = timeline.snap(c.start + frames) - c.start
+                                        clipItem.trimLeft = Math.max(-c.in, Math.min(c.length - 1, frames))
+                                    } else {
+                                        frames = timeline.snap(c.start + c.length + frames) - c.start - c.length
+                                        clipItem.trimRight = Math.max(1 - c.length, Math.min(c.mediaLength - 1 - c.out, frames))
+                                    }
+                                }
+                                onReleased: {
+                                    const left = clipItem.trimLeft, right = clipItem.trimRight
+                                    clipItem.trimLeft = 0
+                                    clipItem.trimRight = 0
+                                    if (left !== 0)
+                                        project.trimIn(row.modelData.index, clipItem.modelData.index, left)
+                                    else if (right !== 0)
+                                        project.trimOut(row.modelData.index, clipItem.modelData.index, right)
+                                }
+                                onCanceled: { clipItem.trimLeft = 0; clipItem.trimRight = 0 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The ruler, pinned to the top while the rows scroll under it.
+        Rectangle {
+            id: ruler
+            y: flick.contentY
+            z: 20
+            width: flick.contentWidth
+            height: timeline.rulerHeight
+            color: "#18181c"
+
+            readonly property var steps: [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
+            readonly property real secondPixels: project.fps * timeline.framePixels
+            readonly property int step: {
+                for (let i = 0; i < steps.length; ++i)
+                    if (steps[i] * secondPixels >= 90)
+                        return steps[i]
+                return 3600
+            }
+            readonly property real stepPixels: step * secondPixels
+            readonly property int firstTick: Math.floor(flick.contentX / stepPixels)
+
+            Repeater {
+                model: Math.ceil(flick.width / ruler.stepPixels) + 2
+                delegate: Item {
+                    required property int index
+                    readonly property int tick: ruler.firstTick + index
+                    x: tick * ruler.stepPixels
+                    height: ruler.height
+                    Rectangle { width: 1; height: 8; anchors.bottom: parent.bottom; color: "#55555c" }
+                    Label {
+                        x: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: project.timecode(Math.round(parent.tick * ruler.step * project.fps))
+                        font.pixelSize: 10
+                        font.family: "monospace"
+                        color: "#8c8c95"
+                    }
+                }
+            }
+            Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: "#2a2a30" }
+
+            MouseArea {
+                id: scrubber
+                anchors.fill: parent
+                cursorShape: Qt.IBeamCursor
+                onPressed: mouse => player.seek(timeline.frameAt(mouse.x))
+                onPositionChanged: mouse => { if (pressed) player.seek(timeline.frameAt(mouse.x)) }
+            }
+        }
+
+        // The playhead.
+        Rectangle {
+            z: 30
+            x: player.position * timeline.framePixels
+            y: flick.contentY
+            width: 2
+            height: flick.height
+            color: timeline.accent
+            visible: project.hasTimeline
+            Rectangle {
+                x: -5
+                width: 12
+                height: 10
+                color: timeline.accent
+                radius: Math.min(2, theme.radius)
+            }
+        }
+    }
+
+    Label {
+        anchors.centerIn: flick
+        visible: !project.hasTimeline
+        text: qsTr("No timeline yet")
+        color: "#66666e"
+    }
+}
