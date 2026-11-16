@@ -1,0 +1,87 @@
+# Omarchy Cut
+
+![Omarchy Cut playing a two-track timeline](docs/screenshot.png)
+
+A timeline video editor for [Omarchy](https://omarchy.org) that opens, plays,
+edits and saves MLT projects, the format Shotcut and `melt` use. Open a
+Shotcut `.mlt` and it plays as Shotcut plays it, filters, speed changes and
+all, and what you save opens in Shotcut again.
+
+It exists because Shotcut's video preview stays blank on Omarchy (Wayland,
+Hyprland, NVIDIA): Space doesn't play the timeline and scrubbing doesn't move
+the picture. Omarchy Cut runs the same MLT engine, but draws each frame as
+an ordinary texture in its Qt Quick window instead of through Shotcut's
+OpenGL video widget, and keeps the clock with MLT's `sdl2_audio` output, as
+Shotcut does. The window is a plain toplevel with a small minimum size, so
+Hyprland tiles, floats, moves and resizes it like any other.
+
+## What it does
+
+- Opens `.mlt` projects (Shotcut's, or any MLT XML), or starts a project from
+  a video, image or sound file shaped to that media.
+- Plays the timeline with sound; Space plays and pauses, J/K/L shuttle, and
+  scrubbing the ruler or the tracks moves the picture frame by frame.
+- Splits, lifts, ripple-deletes, moves (across tracks of the same kind) and
+  trims clips, with snapping to the playhead and clip edges. Every edit is
+  one undo step.
+- Adds video and audio tracks, hides and mutes them.
+- Saves MLT XML atomically, keeping everything it doesn't edit: filters,
+  transitions, Shotcut's playlist bin and `shotcut:` properties.
+- Exports H.264/AAC MP4 (or MKV/MOV) with `melt`, writing beside the target
+  and renaming when done, and never over a file the project uses.
+- Follows the Omarchy theme accent, window rounding and language live.
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| J / K / L | Play backward, pause, play forward (again for faster) |
+| ← / → | Step one frame |
+| Shift+← / → | Step one second |
+| ↑ / ↓ | Previous or next edit point |
+| Home / End | Start or end of the timeline |
+| S | Split at the playhead (selected track, or every track) |
+| Delete | Remove the clip, leaving a gap |
+| X / Shift+Delete | Remove the clip and close the gap |
+| Ctrl+Z / Ctrl+Shift+Z | Undo or redo |
+| A | Add media to the end of the track |
+| T / Shift+T | Add a video or audio track |
+| H / M | Hide or mute the selected track |
+| + / − / 0 | Zoom in, out, or fit the timeline |
+| Ctrl+Wheel | Zoom at the pointer |
+| Ctrl+O | Open a project or media |
+| Ctrl+S / Ctrl+Shift+S | Save or save as |
+| E | Export a video |
+| ? | Show every shortcut |
+| Q | Quit (asks first when there are unsaved changes) |
+
+Drag a clip to move it, and drag its edges to trim it. Drop files on the
+window to open or add them.
+
+## Command line
+
+```sh
+omarchy-cut [FILE]                     # open the editor
+omarchy-cut info FILE [--json]         # profile, tracks and clips of a project
+omarchy-cut export FILE OUT [--json]   # render with melt
+omarchy-cut skill install              # agent skill in ~/.claude/skills/omarchy-cut
+```
+
+Commands exit 0, or 1 with the error on stderr.
+
+## Build and install
+
+Everything it needs ships with Omarchy, plus MLT:
+
+```sh
+omarchy-pkg-add base-devel qt6-base qt6-declarative qt6-wayland mlt sdl2-compat ffmpeg
+bin/build      # build/omarchy-cut
+bin/test       # unit tests, offscreen
+bin/install    # makepkg -fsi; then it is in the app launcher (Super+Space)
+```
+
+## License
+
+MIT. The theme watcher and app structure follow Omacut and Monologue by
+David Heinemeier Hansson (MIT).

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Omarchy Cut
+Name[da]=Omarchy Cut
+Comment=Edit and play video timelines, including Shotcut projects
+Comment[da]=Redigér og afspil videotidslinjer, også Shotcut-projekter
+Exec=omarchy-cut %f
+Icon=omarchy-cut
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/vnd.mlt+xml;video/mp4;video/quicktime;video/x-matroska;video/webm;
+Keywords=video;editor;timeline;mlt;shotcut;
+StartupWMClass=omarchy-cut

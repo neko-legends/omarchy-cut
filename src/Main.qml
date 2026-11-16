@@ -347,7 +347,7 @@ ApplicationWindow {
                                 focusPolicy: Qt.NoFocus
                                 enabled: project.hasTimeline
                                 implicitWidth: 40
-                                contentItem: Icon { name: player.playing ? "pause" : "play"; color: theme.accent }
+                                contentItem: Icon { name: player.playing ? "pause" : "play"; color: project.hasTimeline ? theme.accent : "#55555c" }
                                 onClicked: player.toggle()
                                 ToolTip.visible: hovered
                                 ToolTip.text: player.playing ? qsTr("Pause (Space)") : qsTr("Play (Space)")
