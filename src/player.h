@@ -56,6 +56,9 @@ private:
     void setError(const QString &error);
 
     Project *m_project;
+    // The consumer scales its profile to the preview size, so it gets a copy;
+    // sharing the project's would shrink the project itself.
+    std::unique_ptr<Mlt::Profile> m_previewProfile;
     std::unique_ptr<Mlt::Consumer> m_consumer;
     std::unique_ptr<Mlt::Event> m_event;
     mutable QMutex m_frameLock;

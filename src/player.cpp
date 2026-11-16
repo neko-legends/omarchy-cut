@@ -52,7 +52,17 @@ void Player::attach() {
         return;
     }
     Mlt::Profile &profile = m_project->profile();
-    m_consumer = std::make_unique<Mlt::Consumer>(profile, "sdl2_audio");
+    m_previewProfile = std::make_unique<Mlt::Profile>();
+    Mlt::Profile &preview = *m_previewProfile;
+    preview.set_width(profile.width());
+    preview.set_height(profile.height());
+    preview.set_sample_aspect(profile.sample_aspect_num(), profile.sample_aspect_den());
+    preview.set_display_aspect(profile.display_aspect_num(), profile.display_aspect_den());
+    preview.set_frame_rate(profile.frame_rate_num(), profile.frame_rate_den());
+    preview.set_progressive(profile.progressive());
+    preview.set_colorspace(profile.colorspace());
+    preview.set_explicit(1);
+    m_consumer = std::make_unique<Mlt::Consumer>(preview, "sdl2_audio");
     if (!m_consumer->is_valid()) {
         m_consumer.reset();
         setError(tr("MLT's sdl2_audio output is missing, so nothing can play. Install the mlt and sdl2-compat packages."));

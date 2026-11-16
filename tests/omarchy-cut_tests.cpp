@@ -7,6 +7,7 @@
 #include <QtTest>
 
 #include "exporter.h"
+#include "player.h"
 #include "project.h"
 #include "theme.h"
 #include "translator.h"
@@ -345,6 +346,28 @@ private slots:
         QSignalSpy refused(&exporter, &Exporter::failed);
         QVERIFY(!exporter.start(video));
         QCOMPARE(refused.count(), 1);
+    }
+
+    void previewLeavesTheProjectSizeAlone() {
+        // The preview renders smaller; the project, its saves and exports must not.
+        qputenv("SDL_AUDIODRIVER", "dummy");
+        Project project;
+        const QString path = m_dir.filePath("big.mlt");
+        QByteArray xml(kShotcutProject);
+        xml.replace(R"(width="640" height="360")", R"(width="3840" height="2160")");
+        write(path, xml);
+        QVERIFY(project.open(path));
+        Player player(&project);
+        QTRY_VERIFY_WITH_TIMEOUT(!player.frame().isNull(), 5000);
+        QVERIFY(player.frame().width() <= 1280);
+        QCOMPARE(project.width(), 3840);
+        QCOMPARE(project.height(), 2160);
+        QVERIFY(project.toXml().contains(R"(width="3840" height="2160")"));
+        // Seeking while paused shows the frame asked for.
+        player.seek(60);
+        QCOMPARE(player.position(), 60);
+        QVERIFY(project.split(v1(project), 30));
+        QCOMPARE(project.width(), 3840);
     }
 
     void opensPlainMltFiles() {
