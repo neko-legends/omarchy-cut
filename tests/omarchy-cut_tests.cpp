@@ -11,6 +11,8 @@
 #include "project.h"
 #include "theme.h"
 #include "translator.h"
+#include "waveforms.h"
+#include <QThread>
 
 namespace {
 
@@ -476,6 +478,37 @@ private slots:
         QCOMPARE(clips(project, "V1").at(0).toMap()["length"].toInt(), 100);
         project.undo();
         QCOMPARE(project.clipProperties(t, 0)["speed"].toDouble(), 0.8);
+    }
+
+    void waveformsReadOnTheMainThreadOnly() {
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("ffmpeg is not installed");
+        const QString video = makeVideo("wave.mp4");
+        QTemporaryDir cache;
+        Waveforms waveforms(cache.path());
+        // Painting happens on Qt Quick's render thread on a real GPU; asking
+        // for peaks there must never start ffmpeg (it cannot, from there).
+        QThread *painter = QThread::create([&] { QVERIFY(waveforms.peaks(video).isEmpty()); });
+        painter->start();
+        QVERIFY(painter->wait(5000));
+        delete painter;
+        QVERIFY(QDir(cache.path()).entryList({"*.peaks"}).isEmpty());
+
+        QSignalSpy ready(&waveforms, &Waveforms::ready);
+        waveforms.request(video);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 20000);
+        const QVector<quint8> peaks = waveforms.peaks(video);
+        // Two seconds of ffmpeg's sine (at 1/8 volume), 100 peaks a second.
+        QVERIFY(peaks.size() >= 190 && peaks.size() <= 210);
+        QVERIFY(*std::max_element(peaks.begin(), peaks.end()) > 20);
+        QCOMPARE(QDir(cache.path()).entryList({"*.peaks"}).size(), 1);
+
+        // A second reader takes them from the disk cache straight away.
+        Waveforms again(cache.path());
+        QSignalSpy readyAgain(&again, &Waveforms::ready);
+        again.request(video);
+        QCOMPARE(readyAgain.count(), 1);
+        QCOMPARE(again.peaks(video), peaks);
     }
 
     void opensPlainMltFiles() {

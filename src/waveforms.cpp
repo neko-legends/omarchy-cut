@@ -24,6 +24,9 @@ Waveforms::Waveforms(const QString &cacheDirectory, QObject *parent)
                   : cacheDirectory) {
     s_instance = this;
     QDir().mkpath(m_cache);
+    m_ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (m_ffmpeg.isEmpty())
+        m_error = tr("ffmpeg is not installed, so clips show no waveforms.");
     m_process.setProcessChannelMode(QProcess::SeparateChannels);
     connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
         m_buffer += m_process.readAllStandardOutput();
@@ -66,24 +69,35 @@ QString Waveforms::cachePath(const QString &path) const {
     return m_cache + "/" + QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex() + ".peaks";
 }
 
-const QVector<quint8> *Waveforms::peaks(const QString &path) {
-    if (path.isEmpty())
-        return nullptr;
-    auto it = m_peaks.constFind(path);
-    if (it != m_peaks.constEnd())
-        return &it.value();
-    if (m_failed.contains(path) || m_queue.contains(path) || m_current == path || !QFileInfo(path).isFile())
-        return nullptr;
+QVector<quint8> Waveforms::peaks(const QString &path) const {
+    QMutexLocker lock(&m_lock);
+    return m_peaks.value(path);
+}
+
+void Waveforms::request(const QString &path) {
+    if (path.isEmpty() || m_failed.contains(path) || m_queue.contains(path) || m_current == path)
+        return;
+    {
+        QMutexLocker lock(&m_lock);
+        if (m_peaks.contains(path))
+            return;
+    }
+    if (!QFileInfo(path).isFile())
+        return;
     QFile cached(cachePath(path));
     if (cached.open(QIODevice::ReadOnly)) {
         const QByteArray data = cached.readAll();
         QVector<quint8> peaks(data.size());
         std::copy(data.begin(), data.end(), peaks.begin());
-        return &m_peaks.insert(path, peaks).value();
+        {
+            QMutexLocker lock(&m_lock);
+            m_peaks.insert(path, peaks);
+        }
+        emit ready(path);
+        return;
     }
     m_queue.append(path);
     startNext();
-    return nullptr;
 }
 
 void Waveforms::startNext() {
@@ -92,7 +106,13 @@ void Waveforms::startNext() {
     m_current = m_queue.takeFirst();
     m_buffer.clear();
     m_building.clear();
-    m_process.start("ffmpeg", {"-v", "error", "-nostdin", "-i", m_current, "-vn", "-ac", "1", "-ar",
+    if (m_ffmpeg.isEmpty()) {
+        m_failed.insert(m_current);
+        m_current.clear();
+        m_queue.clear();
+        return;
+    }
+    m_process.start(m_ffmpeg, {"-v", "error", "-nostdin", "-i", m_current, "-vn", "-ac", "1", "-ar",
                                QString::number(kSampleRate), "-f", "s16le", "-"});
 }
 
@@ -105,7 +125,10 @@ void Waveforms::finished(int code, QProcess::ExitStatus status) {
             file.write(reinterpret_cast<const char *>(m_building.constData()), m_building.size());
             file.commit();
         }
-        m_peaks.insert(path, m_building);
+        {
+            QMutexLocker lock(&m_lock);
+            m_peaks.insert(path, m_building);
+        }
         emit ready(path);
     } else {
         // No sound in it, or not readable: draw nothing rather than retry.
@@ -129,18 +152,28 @@ void WaveformItem::setResource(const QString &resource) {
     if (resource == m_resource)
         return;
     m_resource = resource;
+    if (isComponentComplete())
+        if (auto *waveforms = Waveforms::instance())
+            waveforms->request(m_resource);
     emit changed();
+}
+
+void WaveformItem::componentComplete() {
+    QQuickPaintedItem::componentComplete();
+    if (auto *waveforms = Waveforms::instance())
+        waveforms->request(m_resource);
 }
 
 bool WaveformItem::loaded() const {
     auto *waveforms = Waveforms::instance();
-    return waveforms && waveforms->peaks(m_resource);
+    return waveforms && !waveforms->peaks(m_resource).isEmpty();
 }
 
 void WaveformItem::paint(QPainter *painter) {
     auto *waveforms = Waveforms::instance();
-    const QVector<quint8> *peaks = waveforms ? waveforms->peaks(m_resource) : nullptr;
-    if (!peaks || peaks->isEmpty() || m_to <= m_from || width() < 1)
+    const QVector<quint8> data = waveforms ? waveforms->peaks(m_resource) : QVector<quint8>();
+    const QVector<quint8> *peaks = &data;
+    if (peaks->isEmpty() || m_to <= m_from || width() < 1)
         return;
     const int columns = int(width());
     const double middle = height() / 2;

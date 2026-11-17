@@ -168,6 +168,11 @@ void Project::initializeMlt() {
     // MLT reads numbers in properties with the C locale's decimal point; a
     // language with decimal commas would otherwise read 0.5 as 0.
     std::setlocale(LC_NUMERIC, "C");
+    // MLT's audio output starts SDL, which otherwise takes over SIGTERM and
+    // SIGINT and then never acts on them, so the app (like Shotcut) could not
+    // be closed by the session or by kill.
+    if (!qEnvironmentVariableIsSet("SDL_NO_SIGNAL_HANDLERS"))
+        qputenv("SDL_NO_SIGNAL_HANDLERS", "1");
     mlt_log_set_level(qEnvironmentVariableIsSet("OMARCHY_CUT_DEBUG") ? MLT_LOG_VERBOSE : MLT_LOG_QUIET);
     Mlt::Factory::init();
 }

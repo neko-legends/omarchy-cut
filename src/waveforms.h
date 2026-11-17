@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QMutex>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -22,8 +23,14 @@ public:
     ~Waveforms() override;
 
     static Waveforms *instance();
-    // Peaks 0-255 for the file, or empty while they are being read.
-    const QVector<quint8> *peaks(const QString &path);
+    // Starts reading the file's peaks if they are not known yet. Main thread
+    // only: it may start ffmpeg.
+    void request(const QString &path);
+    // Peaks 0-255 for the file, or empty while they are being read. Safe
+    // from Qt Quick's render thread, which is where painting happens on a
+    // real GPU; it never starts anything.
+    QVector<quint8> peaks(const QString &path) const;
+    QString error() const { return m_error; }
 
 signals:
     void ready(const QString &path);
@@ -34,6 +41,9 @@ private:
     QString cachePath(const QString &path) const;
 
     QString m_cache;
+    QString m_ffmpeg;
+    QString m_error;
+    mutable QMutex m_lock;
     QHash<QString, QVector<quint8>> m_peaks;
     QStringList m_queue;
     QSet<QString> m_failed;
@@ -58,6 +68,7 @@ public:
     void paint(QPainter *painter) override;
     void setResource(const QString &resource);
     bool loaded() const;
+    void componentComplete() override;
 
 signals:
     void changed();
