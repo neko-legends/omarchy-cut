@@ -33,7 +33,9 @@ Rectangle {
             ["Ctrl+Wheel", qsTr("Zoom at the pointer")],
             [qsTr("Drag"), qsTr("Move a clip, or trim it by its edges")],
             [qsTr("Drag the top bar"), qsTr("Move the window, like a title bar")],
-            [qsTr("Right-click"), qsTr("Add or remove tracks, split or remove clips")] ] },
+            [qsTr("Right-click"), qsTr("Add or remove tracks, split or remove clips")],
+            [qsTr("Drag a track name"), qsTr("Reorder tracks; higher video tracks draw on top")],
+            [qsTr("Drop files"), qsTr("On the preview: a new track at the playhead. On the timeline: right there")] ] },
         { title: qsTr("Project"), keys: [
             ["Ctrl+O", qsTr("Open a project or media")],
             ["Ctrl+S / Ctrl+Shift+S", qsTr("Save or save as")],

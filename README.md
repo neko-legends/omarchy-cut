@@ -30,6 +30,9 @@ Hyprland tiles, floats, moves and resizes it like any other.
   option to keep pitch), gain, fade in and out for picture and sound, and
   size, position and rotation with Fit, Fill and quarter turns. All are
   stored as the same filters Shotcut uses, so it reads and edits them too.
+- Drag a track's name to reorder tracks; higher video tracks draw on top,
+  also in projects from Shotcut. Drop files on the preview to put them on a
+  new track at the playhead, or on the timeline to place them right there.
 - Right-click a clip, a track or empty space to split or remove clips, add
   or remove video and audio tracks, hide and mute them, or add media.
 - Saves MLT XML atomically, keeping everything it doesn't edit: filters,
@@ -67,8 +70,7 @@ Hyprland tiles, floats, moves and resizes it like any other.
 | ? | Show every shortcut |
 | Q | Quit (asks first when there are unsaved changes) |
 
-Drag a clip to move it, and drag its edges to trim it. Drop files on the
-window to open or add them. Drag the top bar to move the window, as you
+Drag a clip to move it, and drag its edges to trim it. Drag the top bar to move the window, as you
 would a title bar; Super+drag works too, as on every Omarchy window.
 
 ## Command line

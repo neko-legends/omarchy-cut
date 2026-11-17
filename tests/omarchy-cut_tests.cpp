@@ -263,6 +263,72 @@ private slots:
         QVERIFY(!project.removeTrack(0));  // The black background stays.
     }
 
+    // The colour at the centre of a frame, as the player would show it.
+    static QRgb centre(Project &project, int position) {
+        project.tractor()->seek(position);
+        std::unique_ptr<Mlt::Frame> frame(project.tractor()->get_frame());
+        mlt_image_format format = mlt_image_rgba;
+        int w = project.width(), h = project.height();
+        const uint8_t *pixels = frame->get_image(format, w, h);
+        return QImage(pixels, w, h, QImage::Format_RGBA8888).pixel(w / 2, h / 2);
+    }
+
+    static bool redOnTop(Project &p) { const QRgb c = centre(p, 10); return qRed(c) > 100 && qBlue(c) < 30; }
+    static bool blueOnTop(Project &p) { const QRgb c = centre(p, 10); return qBlue(c) > 200 && qRed(c) < 30; }
+
+    void higherVideoTracksDrawOnTop() {
+        // Shotcut saves the bottom video track's blend disabled, which hid
+        // anything on a track added above it.
+        Project project;
+        m_file = m_dir.filePath("layers.mlt");
+        QByteArray xml(kShotcutProject);
+        xml.replace("  </tractor>", R"(    <transition id="blend"><property name="a_track">0</property><property name="b_track">2</property><property name="mlt_service">qtblend</property><property name="disable">1</property></transition>
+  </tractor>)");
+        write(m_file, xml);
+        QVERIFY(project.open(m_file));
+        // V1's red, at half brightness from the clip's filter.
+        QVERIFY(redOnTop(project));
+
+        const int v2 = project.addTrack(false);
+        QVERIFY(project.moveClip(v1(project), 1, v2, 0));  // blue onto V2, over red
+        QVERIFY(blueOnTop(project));
+
+        // Dragging V2 below V1 puts red on top; its name and clips go with it.
+        QVERIFY(project.moveTrack(v2, v1(project)));
+        QCOMPARE(project.tracks().at(0).toMap()["name"].toString(), QString("V1"));
+        QCOMPARE(project.tracks().at(1).toMap()["name"].toString(), QString("V2"));
+        QCOMPARE(layout(project, "V2"), QString("0:50"));
+        QVERIFY(redOnTop(project));
+        // Where V1 has a gap, V2 shows through.
+        QVERIFY(project.lift(v1(project), 0));
+        QVERIFY(blueOnTop(project));
+        project.undo();
+        project.undo();
+        QVERIFY(blueOnTop(project));
+        QVERIFY(!project.moveTrack(v2, trackNamed(project, "A1")["index"].toInt()));  // Kinds stay apart.
+    }
+
+    void dropsPlaceMediaWhereAsked() {
+        const QString image = m_dir.filePath("drop.png");
+        QImage pixels(64, 36, QImage::Format_RGB32);
+        pixels.fill(Qt::green);
+        QVERIFY(pixels.save(image));
+        Project project;
+        openFixture(project);
+        // Onto the timeline: over what is on that track at that frame.
+        // The 4 second still covers the rest of red and all of blue.
+        QVERIFY(project.addMediaAt(image, v1(project), 20));
+        QCOMPARE(layout(project, "V1"), QString("0:20 20:100"));
+        project.undo();
+        // Onto the preview: a new track, at the frame given.
+        const int track = project.addMediaOnNewTrack(image, 30);
+        QVERIFY(track > 0);
+        QCOMPARE(layout(project, "V2"), QString("30:100"));
+        QCOMPARE(qGreen(centre(project, 40)), 255);
+        project.undo();
+        QVERIFY(trackNamed(project, "V2").isEmpty());
+    }
+
     void trimsWithoutRipple() {
         Project project;
         openFixture(project);

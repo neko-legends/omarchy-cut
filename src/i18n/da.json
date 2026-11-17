@@ -132,5 +132,9 @@
   "Add media to %1…": "Tilføj medier til %1…",
   "Add media…": "Tilføj medier…",
   "Right-click": "Højreklik",
-  "Add or remove tracks, split or remove clips": "Tilføj eller fjern spor, del eller fjern klip"
+  "Add or remove tracks, split or remove clips": "Tilføj eller fjern spor, del eller fjern klip",
+  "Drag a track name": "Træk i et spornavn",
+  "Reorder tracks; higher video tracks draw on top": "Omarrangér spor; højere videospor tegnes øverst",
+  "Drop files": "Slip filer",
+  "On the preview: a new track at the playhead. On the timeline: right there": "På forhåndsvisningen: et nyt spor ved afspilningshovedet. På tidslinjen: lige dér"
 }

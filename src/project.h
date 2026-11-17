@@ -65,6 +65,12 @@ public:
     // Appends the file to the end of a track, starting a project if needed.
     // track -1 picks the first track of the right kind, adding one if missing.
     Q_INVOKABLE bool addMedia(const QString &path, int track = -1);
+    // Places the file at a frame on a track, over whatever is there (a drop
+    // onto the timeline).
+    Q_INVOKABLE bool addMediaAt(const QString &path, int track, int position);
+    // Puts the file on a new track of its kind, at a frame (a drop onto the
+    // preview). Returns the new track, or -1.
+    Q_INVOKABLE int addMediaOnNewTrack(const QString &path, int position);
     Q_INVOKABLE bool save();
     Q_INVOKABLE bool saveAs(const QString &path);
     Q_INVOKABLE void close();
@@ -80,6 +86,9 @@ public:
     Q_INVOKABLE int addTrack(bool audio);
     // Removes the track, its clips, and the transitions that mix it in.
     Q_INVOKABLE bool removeTrack(int track);
+    // Moves a track to where another of the same kind is, shifting those in
+    // between; for video, higher tracks draw on top.
+    Q_INVOKABLE bool moveTrack(int track, int toTrack);
     Q_INVOKABLE bool toggleHidden(int track);
     Q_INVOKABLE bool toggleMuted(int track);
     Q_INVOKABLE void undo();
@@ -132,8 +141,13 @@ private:
     bool isAudioTrack(int track) const;
     int addTrackNow(bool audio);
     void plantTransitions(int track, bool audio);
+    QList<int> tracksOfKind(bool audio) const;
+    // Stacks the video tracks bottom to top: one blend per video track onto
+    // the background, applied in track order, none disabled.
+    void normalizeVideoBlends();
     void adjustBackground();
     std::unique_ptr<Mlt::Producer> createMedia(const QString &path);
+    static bool isAudioOnly(Mlt::Producer &producer);
     void copyFilters(Mlt::Producer &from, Mlt::Producer &to);
     std::unique_ptr<Mlt::Producer> clipCut(int track, int clip) const;
     // The clip's filter Shotcut knows by this name, on the cut or its media.

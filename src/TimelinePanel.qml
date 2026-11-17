@@ -26,6 +26,13 @@ Item {
 
     signal emptyClicked()
     signal addMediaRequested()
+    // Files dropped on the timeline: track -1 means below the last track.
+    signal filesDropped(var paths, int track, int position)
+
+    // Reordering tracks by dragging their headers.
+    property int draggedRow: -1
+    property int dropRow: -1
+    property real dragOffset: 0
 
     // Right-click menu for clips, tracks and empty space. Items that do not
     // apply to what was clicked are hidden.
@@ -238,11 +245,16 @@ Item {
             Repeater {
                 model: timeline.tracks
                 delegate: Rectangle {
+                    id: header
                     required property var modelData
+                    required property int index
                     width: headers.width
                     height: timeline.rowHeight(modelData)
                     color: timeline.selectedTrack === modelData.index ? "#24242a" : "#18181c"
                     border.color: "#26262c"
+                    z: timeline.draggedRow === index ? 2 : 1
+                    opacity: timeline.draggedRow === index ? 0.75 : 1
+                    transform: Translate { y: timeline.draggedRow === header.index ? timeline.dragOffset : 0 }
 
                     Rectangle {
                         visible: timeline.selectedTrack === modelData.index
@@ -250,17 +262,49 @@ Item {
                         height: parent.height
                         color: timeline.accent
                     }
+                    // Click selects the track; dragging up or down reorders it
+                    // among tracks of its kind (video above, audio below).
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: mouse => {
+                        preventStealing: true
+                        cursorShape: timeline.draggedRow === header.index ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        property real pressY: 0
+                        onPressed: mouse => {
                             if (mouse.button === Qt.RightButton) {
                                 timeline.openMenu(modelData.index, -1, player.position, parent, mouse.x, mouse.y)
                                 return
                             }
+                            pressY = mapToItem(timeline, 0, mouse.y).y
                             timeline.selectedTrack = modelData.index
                             timeline.selectedClip = -1
                         }
+                        onPositionChanged: mouse => {
+                            if (!(pressedButtons & Qt.LeftButton))
+                                return
+                            const y = mapToItem(timeline, 0, mouse.y).y
+                            if (timeline.draggedRow < 0 && Math.abs(y - pressY) < 6)
+                                return
+                            timeline.draggedRow = header.index
+                            timeline.dragOffset = y - pressY
+                            const row = timeline.rowAt(y + flick.contentY)
+                            timeline.dropRow = row >= 0 && timeline.tracks[row].audio === modelData.audio ? row : -1
+                        }
+                        onReleased: {
+                            const from = timeline.draggedRow, to = timeline.dropRow
+                            timeline.draggedRow = -1
+                            timeline.dropRow = -1
+                            timeline.dragOffset = 0
+                            if (from < 0 || to < 0 || from === to)
+                                return
+                            // The move rebuilds these headers, this one included,
+                            // so finish with the timeline before making it.
+                            const target = timeline.tracks[to].index
+                            const moving = modelData.index
+                            timeline.selectedTrack = target
+                            project.moveTrack(moving, target)
+                        }
+                        onCanceled: { timeline.draggedRow = -1; timeline.dropRow = -1; timeline.dragOffset = 0 }
                     }
                     RowLayout {
                         anchors.fill: parent
@@ -645,6 +689,55 @@ Item {
                 radius: Math.min(2, theme.radius)
             }
         }
+    }
+
+    // Where a dragged track header will land.
+    Rectangle {
+        visible: timeline.draggedRow >= 0 && timeline.dropRow >= 0 && timeline.dropRow !== timeline.draggedRow
+        z: 40
+        x: 0
+        width: timeline.width
+        height: 3
+        color: timeline.accent
+        y: timeline.rowTop(timeline.dropRow > timeline.draggedRow ? timeline.dropRow + 1 : timeline.dropRow) - flick.contentY - 1
+    }
+
+    // Files dropped on the timeline land on the track under the pointer at
+    // that frame, or on a new track below the last one.
+    DropArea {
+        id: timelineDrop
+        anchors.fill: flick
+        property int row: -2
+        property int frame: 0
+        function locate(x, y) {
+            const contentY = y + flick.contentY
+            row = contentY >= timeline.rowTop(timeline.tracks.length) || contentY < timeline.rulerHeight
+                  ? -1 : timeline.rowAt(contentY)
+            frame = timeline.snap(timeline.frameAt(x + flick.contentX))
+        }
+        onEntered: drag => locate(drag.x, drag.y)
+        onPositionChanged: drag => locate(drag.x, drag.y)
+        onDropped: drop => {
+            locate(drop.x, drop.y)
+            const paths = []
+            for (let i = 0; i < drop.urls.length; ++i) {
+                const url = drop.urls[i].toString()
+                if (url.startsWith("file://"))
+                    paths.push(decodeURIComponent(url.substring(7)))
+            }
+            if (paths.length > 0)
+                timeline.filesDropped(paths, row >= 0 ? timeline.tracks[row].index : -1, frame)
+            drop.accept(Qt.CopyAction)
+        }
+    }
+    Rectangle {
+        visible: timelineDrop.containsDrag && project.hasTimeline
+        z: 40
+        x: flick.x + timelineDrop.frame * timeline.framePixels - flick.contentX
+        y: timelineDrop.row >= 0 ? timeline.rowTop(timelineDrop.row) - flick.contentY : timeline.rowTop(timeline.tracks.length) - flick.contentY
+        width: 3
+        height: timelineDrop.row >= 0 ? timeline.rowHeight(timeline.tracks[timelineDrop.row]) : 40
+        color: timeline.accent
     }
 
     Label {

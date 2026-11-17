@@ -598,16 +598,7 @@ bool Project::addMedia(const QString &path, int track) {
     auto producer = createMedia(path);
     if (!producer)
         return fail(tr("%1 is not media MLT can play.").arg(QFileInfo(path).fileName()));
-    // Files with sound and no picture (or only album art) go on audio tracks.
-    bool audioOnly = false;
-    if (QString::fromUtf8(producer->get("mlt_service")).startsWith("avformat")) {
-        const int videoIndex = producer->get_int("video_index");
-        const QByteArray prefix = QByteArray("meta.media.") + QByteArray::number(videoIndex);
-        const QByteArray codec = producer->get((prefix + ".codec.name").constData());
-        audioOnly = producer->get_int("audio_index") >= 0
-                    && (videoIndex < 0 || codec.contains("jpeg") || codec == "png"
-                        || producer->get_double((prefix + ".stream.frame_rate").constData()) > 1000);
-    }
+    const bool audioOnly = isAudioOnly(*producer);
     return edit([&] {
         int target = track;
         if (!playlist(target) || isBackground(target)) {
@@ -615,13 +606,61 @@ bool Project::addMedia(const QString &path, int track) {
             for (int t = 0; t < m_tractor->count() && target < 0; ++t)
                 if (!isBackground(t) && isAudioTrack(t) == audioOnly)
                     target = t;
-            if (target < 0)
+            if (target < 0) {
                 target = addTrackNow(audioOnly);
+                normalizeVideoBlends();
+            }
         }
         auto list = playlist(target);
         list->append(*producer, producer->get_in(), producer->get_out());
         return true;
     });
+}
+
+// Files with sound and no picture (or only album art) go on audio tracks.
+bool Project::isAudioOnly(Mlt::Producer &producer) {
+    if (!QString::fromUtf8(producer.get("mlt_service")).startsWith("avformat"))
+        return false;
+    const int videoIndex = producer.get_int("video_index");
+    const QByteArray prefix = QByteArray("meta.media.") + QByteArray::number(videoIndex);
+    const QByteArray codec = producer.get((prefix + ".codec.name").constData());
+    return producer.get_int("audio_index") >= 0
+           && (videoIndex < 0 || codec.contains("jpeg") || codec == "png"
+               || producer.get_double((prefix + ".stream.frame_rate").constData()) > 1000);
+}
+
+bool Project::addMediaAt(const QString &path, int track, int position) {
+    if (!m_tractor)
+        return addMedia(path);
+    if (!playlist(track) || isBackground(track))
+        return addMediaOnNewTrack(path, position) >= 0;
+    auto producer = createMedia(path);
+    if (!producer)
+        return fail(tr("%1 is not media MLT can play.").arg(QFileInfo(path).fileName()));
+    return edit([&] {
+        auto list = playlist(track);
+        Timeline::overwrite(*list, qMax(0, position), *producer);
+        return true;
+    });
+}
+
+int Project::addMediaOnNewTrack(const QString &path, int position) {
+    if (!m_tractor)
+        return addMedia(path) ? tracksOfKind(false).value(0, -1) : -1;
+    auto producer = createMedia(path);
+    if (!producer) {
+        fail(tr("%1 is not media MLT can play.").arg(QFileInfo(path).fileName()));
+        return -1;
+    }
+    int track = -1;
+    edit([&] {
+        track = addTrackNow(isAudioOnly(*producer));
+        normalizeVideoBlends();
+        auto list = playlist(track);
+        Timeline::overwrite(*list, qMax(0, position), *producer);
+        return true;
+    });
+    return track;
 }
 
 bool Project::edit(const std::function<bool()> &operation) {
@@ -798,9 +837,66 @@ int Project::addTrack(bool audio) {
     int index = -1;
     edit([&] {
         index = addTrackNow(audio);
+        normalizeVideoBlends();
         return true;
     });
     return index;
+}
+
+QList<int> Project::tracksOfKind(bool audio) const {
+    QList<int> result;
+    for (int t = 0; m_tractor && t < m_tractor->count(); ++t)
+        if (!isBackground(t) && playlist(t) && isAudioTrack(t) == audio)
+            result << t;
+    return result;
+}
+
+void Project::normalizeVideoBlends() {
+    static const QSet<QByteArray> blends{"qtblend", "frei0r.cairoblend", "cairoblend", "composite", "affine",
+                                         "movit.overlay"};
+    std::unique_ptr<Mlt::Field> field(m_tractor->field());
+    const QList<int> video = tracksOfKind(false);
+    QHash<int, std::shared_ptr<Mlt::Transition>> byTrack;
+    QList<std::shared_ptr<Mlt::Transition>> stale;
+    for (mlt_service service = mlt_service_producer(field->get_service()); service;
+         service = mlt_service_producer(service)) {
+        mlt_properties properties = MLT_SERVICE_PROPERTIES(service);
+        if (qstrcmp(mlt_properties_get(properties, "mlt_type"), "transition") != 0)
+            break;
+        if (!blends.contains(mlt_properties_get(properties, "mlt_service")))
+            continue;
+        auto transition = std::make_shared<Mlt::Transition>(reinterpret_cast<mlt_transition>(service));
+        const int b = transition->get_int("b_track");
+        if (video.contains(b) && !byTrack.contains(b))
+            byTrack.insert(b, transition);
+        else
+            stale << transition;
+    }
+    // Take them all out, then plant them back bottom to top: each planted
+    // transition wraps the ones before it, so the last applies last and its
+    // track lands on top.
+    for (auto &transition : byTrack)
+        mlt_field_disconnect_service(field->get_field(), transition->get_service());
+    for (auto &transition : stale)
+        mlt_field_disconnect_service(field->get_field(), transition->get_service());
+    for (int track : video) {
+        // A fresh copy each time: MLT will not plant a transition that is
+        // still wired to the input it would get.
+        auto old = byTrack.value(track);
+        auto transition = std::make_shared<Mlt::Transition>(*m_profile, old ? old->get("mlt_service") : "qtblend");
+        if (!transition->is_valid())
+            continue;
+        if (old) {
+            transition->inherit(*old);
+        } else {
+            transition->set("compositing", 0);
+            transition->set("distort", 0);
+        }
+        // Shotcut leaves the bottom track's blend disabled and outputs that
+        // track as is, which hides anything blended under a new track below.
+        transition->set("disable", 0);
+        field->plant_transition(*transition, 0, track);
+    }
 }
 
 bool Project::removeTrack(int track) {
@@ -824,6 +920,33 @@ bool Project::removeTrack(int track) {
         for (mlt_service service : doomed)
             mlt_field_disconnect_service(field->get_field(), service);
         m_tractor->remove_track(track);
+        normalizeVideoBlends();
+        return true;
+    });
+}
+
+bool Project::moveTrack(int track, int toTrack) {
+    if (track == toTrack || !playlist(track) || !playlist(toTrack) || isBackground(track) || isBackground(toTrack)
+        || isAudioTrack(track) != isAudioTrack(toTrack))
+        return false;
+    return edit([&] {
+        // The track positions stay where they are, with their transitions; the
+        // playlists (clips, name, hide and mute) move between them.
+        const QList<int> positions = tracksOfKind(isAudioTrack(track));
+        QList<std::shared_ptr<Mlt::Playlist>> order;
+        for (int position : positions)
+            order << std::shared_ptr<Mlt::Playlist>(playlist(position).release());
+        const int from = positions.indexOf(track), to = positions.indexOf(toTrack);
+        order.move(from, to);
+        // MLT will not connect a track that is still connected elsewhere, so
+        // release every position first with an empty stand-in.
+        for (int position : positions) {
+            Mlt::Playlist placeholder(*m_profile);
+            m_tractor->set_track(placeholder, position);
+        }
+        for (int i = 0; i < positions.size(); ++i)
+            m_tractor->set_track(*order[i], positions[i]);
+        normalizeVideoBlends();
         return true;
     });
 }

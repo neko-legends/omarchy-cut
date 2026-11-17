@@ -88,6 +88,44 @@ ApplicationWindow {
         else
             project.open(path)
     }
+    // Drops: a project opens; media dropped on the preview goes on a new
+    // track at the playhead, and media dropped on the timeline goes where it
+    // was dropped (track -1: a new track at that frame). Several files line
+    // up one after another.
+    function dropFiles(paths, track, position) {
+        const projects = paths.filter(p => /\.mlt$/i.test(p))
+        const media = paths.filter(p => !/\.mlt$/i.test(p))
+        if (projects.length > 0 && (media.length === 0 || !project.hasTimeline)) {
+            openFile(projects[0])
+            return
+        }
+        if (!project.hasTimeline) {
+            project.open(media.shift())
+            media.forEach(p => project.addMedia(p))
+            return
+        }
+        let target = track
+        let at = position
+        for (const path of media) {
+            if (target < 0)
+                target = project.addMediaOnNewTrack(path, at)
+            else if (!project.addMediaAt(path, target, at))
+                continue
+            if (target < 0)
+                return
+            timeline.selectedTrack = target
+            at = clipEnd(target, at)
+        }
+    }
+    function clipEnd(track, position) {
+        const index = project.clipAt(track, position)
+        for (const t of project.tracks)
+            if (t.index === track)
+                for (const c of t.clips)
+                    if (c.index === index)
+                        return c.start + c.length
+        return position
+    }
     function seekEdit(direction) {
         const points = project.editPoints
         const here = player.position
@@ -351,14 +389,8 @@ ApplicationWindow {
                                 if (url.startsWith("file://"))
                                     paths.push(decodeURIComponent(url.substring(7)))
                             }
-                            if (paths.length === 0)
-                                return
-                            if (paths.length === 1)
-                                win.openFile(paths[0])
-                            else
-                                for (let i = 0; i < paths.length; ++i)
-                                    if (!/\.mlt$/i.test(paths[i]))
-                                        project.hasTimeline ? project.addMedia(paths[i], timeline.selectedTrack) : project.open(paths[i])
+                            if (paths.length > 0)
+                                win.dropFiles(paths, -1, player.position)
                             event.accept(Qt.CopyAction)
                         }
                     }
@@ -472,6 +504,7 @@ ApplicationWindow {
                     TimelinePanel {
                         id: timeline
                         onAddMediaRequested: picker.openFiles("add", qsTr("Add media to the timeline"), "media", true)
+                        onFilesDropped: (paths, track, position) => win.dropFiles(paths, track, position)
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                     }
