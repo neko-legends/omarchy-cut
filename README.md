@@ -97,6 +97,13 @@ bin/test       # unit tests, offscreen
 bin/install    # makepkg -fsi; then it is in the app launcher (Super+Space)
 ```
 
+Or get it from the [Neko Legends Control Center](https://github.com/neko-legends/neko-legends-control-center),
+which downloads `omarchy-cut-linux-x86_64.zip` from the latest
+[release](https://github.com/neko-legends/omarchy-cut/releases) and launches
+the binary in it. The binary uses the system's Qt and MLT, so install
+`mlt sdl2-compat ffmpeg` first. Pushing a `v*` tag builds, tests and attaches
+that zip on Arch (`.github/workflows/release.yml`).
+
 ## License
 
 MIT. The theme watcher and app structure follow Omacut and Monologue by
