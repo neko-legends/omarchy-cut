@@ -266,10 +266,15 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                // Preview.
-                Item {
+                // Preview, with the selected clip's properties beside it.
+                SplitView {
+                    orientation: Qt.Horizontal
                     SplitView.fillHeight: true
                     SplitView.minimumHeight: 120
+
+                Item {
+                    SplitView.fillWidth: true
+                    SplitView.minimumWidth: 160
 
                     Rectangle { anchors.fill: parent; color: "#08080a" }
                     VideoOutput {
@@ -366,6 +371,15 @@ ApplicationWindow {
                     }
                 }
 
+                ClipProperties {
+                    visible: project.hasTimeline && timeline.selectedClip >= 0
+                    track: timeline.selectedTrack
+                    clip: timeline.selectedClip
+                    SplitView.preferredWidth: 330
+                    SplitView.minimumWidth: 240
+                }
+                }
+
                 // Transport and timeline.
                 ColumnLayout {
                     SplitView.preferredHeight: 300
@@ -402,6 +416,41 @@ ApplicationWindow {
                                 font.bold: true
                             }
                             Item { Layout.fillWidth: true }
+                            // Zoom, also on + and - and Ctrl+wheel.
+                            ToolButton {
+                                text: "−"
+                                focusPolicy: Qt.NoFocus
+                                enabled: project.hasTimeline
+                                onClicked: timeline.zoom(1 / 1.5)
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Zoom out (-)")
+                            }
+                            Slider {
+                                id: zoomSlider
+                                focusPolicy: Qt.NoFocus
+                                enabled: project.hasTimeline
+                                Layout.preferredWidth: 140
+                                from: Math.log(timeline.minimumZoom)
+                                to: Math.log(timeline.maximumZoom)
+                                value: Math.log(timeline.framePixels)
+                                onMoved: timeline.setZoom(Math.exp(value))
+                            }
+                            ToolButton {
+                                text: "+"
+                                focusPolicy: Qt.NoFocus
+                                enabled: project.hasTimeline
+                                onClicked: timeline.zoom(1.5)
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Zoom in (+)")
+                            }
+                            ToolButton {
+                                text: qsTr("Fit")
+                                focusPolicy: Qt.NoFocus
+                                enabled: project.hasTimeline
+                                onClicked: timeline.fit()
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Fit the timeline to the window (0)")
+                            }
                             ToolButton {
                                 focusPolicy: Qt.NoFocus
                                 enabled: project.hasTimeline || win.previewDetached
@@ -415,11 +464,6 @@ ApplicationWindow {
                                 visible: timeline.selectedTrack >= 0
                                 text: qsTr("Track %1").arg(timeline.trackName(timeline.selectedTrack))
                                 color: "#8c8c95"
-                                font.pixelSize: 12
-                            }
-                            Label {
-                                text: qsTr("Press ? for shortcuts")
-                                color: "#66666e"
                                 font.pixelSize: 12
                             }
                         }

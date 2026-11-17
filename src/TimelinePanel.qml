@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Shapes
+import OmarchyCut
 
 // The multitrack timeline: a ruler to scrub on, one row per track, and the
 // playhead. Clips move by dragging and trim by dragging their edges; every
@@ -16,14 +18,20 @@ Item {
     property bool fitted: true
     readonly property int headerWidth: 136
     readonly property int rulerHeight: 26
-    readonly property int videoRowHeight: 56
-    readonly property int audioRowHeight: 44
+    readonly property int videoRowHeight: 76
+    readonly property int audioRowHeight: 60
     readonly property int length: project.length
     readonly property var tracks: project.tracks
     readonly property color accent: theme.accent
 
     signal emptyClicked()
 
+    readonly property real minimumZoom: 0.005
+    readonly property real maximumZoom: 40
+    function setZoom(value) {
+        const anchorX = Math.max(0, Math.min(flick.width, player.position * framePixels - flick.contentX))
+        zoom(value / framePixels, anchorX)
+    }
     function fit() {
         framePixels = Math.max(0.005, (flick.width - 48) / Math.max(1, length))
         fitted = true
@@ -280,6 +288,46 @@ Item {
                         border.color: selected ? timeline.accent : Qt.lighter(color, 1.4)
                         clip: true
 
+                        // The clip's sound, so cuts can land on the beat.
+                        Waveform {
+                            id: wave
+                            visible: clipItem.modelData.hasAudio && clipItem.width > 4
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 1
+                            height: row.modelData.audio ? parent.height - 22 : Math.min(34, parent.height - 24)
+                            resource: clipItem.modelData.resource
+                            from: (clipItem.modelData.in + clipItem.trimLeft) * clipItem.modelData.speed / project.fps
+                            to: (clipItem.modelData.out + 1 + clipItem.trimRight) * clipItem.modelData.speed / project.fps
+                            color: row.modelData.muted ? "#40ffffff" : (row.modelData.audio ? "#a06fe3b8" : "#a0a8b8ff")
+                        }
+                        // Fades, drawn as Shotcut draws them.
+                        Shape {
+                            id: fades
+                            anchors.fill: parent
+                            visible: clipItem.modelData.fadeIn > 0 || clipItem.modelData.fadeOut > 0
+                            readonly property real fadeIn: Math.min(width, clipItem.modelData.fadeIn * timeline.framePixels)
+                            readonly property real fadeOut: Math.min(width, clipItem.modelData.fadeOut * timeline.framePixels)
+                            ShapePath {
+                                strokeColor: "#90ffffff"
+                                strokeWidth: 1
+                                fillColor: "#55000000"
+                                startX: 0; startY: 0
+                                PathLine { x: fades.fadeIn; y: 0 }
+                                PathLine { x: 0; y: clipItem.height }
+                                PathLine { x: 0; y: 0 }
+                            }
+                            ShapePath {
+                                strokeColor: "#90ffffff"
+                                strokeWidth: 1
+                                fillColor: "#55000000"
+                                startX: clipItem.width; startY: 0
+                                PathLine { x: clipItem.width - fades.fadeOut; y: 0 }
+                                PathLine { x: clipItem.width; y: clipItem.height }
+                                PathLine { x: clipItem.width; y: 0 }
+                            }
+                        }
                         Label {
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -292,14 +340,14 @@ Item {
                             visible: clipItem.width > 30
                         }
                         Label {
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             anchors.margins: 6
                             text: project.timecode(clipItem.modelData.length - clipItem.trimLeft + clipItem.trimRight)
                             font.pixelSize: 10
                             font.family: "monospace"
                             color: "#b9b9c2"
-                            visible: clipItem.width > 90 && row.height > 50
+                            visible: clipItem.width > 200
                         }
 
                         MouseArea {

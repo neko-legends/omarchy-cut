@@ -14,7 +14,8 @@ HEADERS += \
     src/project.h \
     src/theme.h \
     src/translator.h \
-    src/videooutput.h
+    src/videooutput.h \
+    src/waveforms.h
 
 SOURCES += \
     src/main.cpp \
@@ -25,6 +26,7 @@ SOURCES += \
     src/project.cpp \
     src/theme.cpp \
     src/translator.cpp \
-    src/videooutput.cpp
+    src/videooutput.cpp \
+    src/waveforms.cpp
 
 RESOURCES += src/resources.qrc

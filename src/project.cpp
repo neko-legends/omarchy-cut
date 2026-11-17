@@ -2,6 +2,9 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
+#include <QSize>
+#include <cmath>
 #include <QSaveFile>
 #include <QSet>
 #include <algorithm>
@@ -55,6 +58,65 @@ QString captionFor(Mlt::Producer &producer) {
 }
 
 }  // namespace
+
+// ---- Clip properties -------------------------------------------------------
+
+namespace {
+
+const char *kFilter = "shotcut:filter";
+const char *kAnimIn = "shotcut:animIn";
+const char *kAnimOut = "shotcut:animOut";
+
+struct FadeSpec {
+    const char *name;
+    const char *service;
+    bool in;
+    bool audio;
+};
+
+const FadeSpec *fadeSpec(const QString &kind) {
+    static const FadeSpec specs[] = {{"fadeInBrightness", "brightness", true, false},
+                                     {"fadeOutBrightness", "brightness", false, false},
+                                     {"fadeInVolume", "volume", true, true},
+                                     {"fadeOutVolume", "volume", false, true}};
+    if (kind == "videoIn")
+        return &specs[0];
+    if (kind == "videoOut")
+        return &specs[1];
+    if (kind == "audioIn")
+        return &specs[2];
+    if (kind == "audioOut")
+        return &specs[3];
+    return nullptr;
+}
+
+// The file behind a clip, looking through a timewarp to the real media.
+QString mediaResource(Mlt::Producer &parent) {
+    if (qstrcmp(parent.get("mlt_service"), "timewarp") == 0 && parent.get("warp_resource"))
+        return QString::fromUtf8(parent.get("warp_resource"));
+    return QString::fromUtf8(parent.get("resource"));
+}
+
+// The picture's size as decoded, turned for phone rotation metadata.
+QSize mediaSize(Mlt::Producer &parent) {
+    const QByteArray stream = "meta.media." + QByteArray::number(parent.get_int("video_index")) + ".codec.";
+    int w = parent.get_int("meta.media.width"), h = parent.get_int("meta.media.height");
+    if (w <= 0 || h <= 0) {
+        w = parent.get_int((stream + "width").constData());
+        h = parent.get_int((stream + "height").constData());
+    }
+    const int rotate = qAbs(parent.get_int((stream + "rotate").constData())) % 180;
+    return rotate == 90 ? QSize(h, w) : QSize(w, h);
+}
+
+double clipSpeed(Mlt::Producer &parent) {
+    if (qstrcmp(parent.get("mlt_service"), "timewarp") == 0)
+        return parent.get_double("warp_speed") != 0 ? parent.get_double("warp_speed") : 1.0;
+    return 1.0;
+}
+
+}  // namespace
+
 
 namespace Timeline {
 
@@ -186,7 +248,12 @@ QVariantList Project::tracks() const {
                                      {"out", clip->get_out()},
                                      {"mediaLength", parent.get_length()},
                                      {"name", captionFor(*clip)},
-                                     {"filters", clip->filter_count()}});
+                                     {"filters", clip->filter_count()},
+                                     {"resource", mediaResource(parent)},
+                                     {"speed", clipSpeed(parent)},
+                                     {"hasAudio", parent.get("audio_index") && parent.get_int("audio_index") >= 0},
+                                     {"fadeIn", qMax(fadeFrames(*clip, "fadeInBrightness", true), fadeFrames(*clip, "fadeInVolume", true))},
+                                     {"fadeOut", qMax(fadeFrames(*clip, "fadeOutBrightness", false), fadeFrames(*clip, "fadeOutVolume", false))}});
         }
         QString name = QString::fromUtf8(list->get(kName));
         if (name.isEmpty())
@@ -593,11 +660,7 @@ bool Project::split(int track, int position) {
     if (!list || clip < 0 || list->clip_start(clip) == position)
         return false;
     return edit([&] {
-        list->split_at(position);
-        std::unique_ptr<Mlt::Producer> left(list->get_clip(clip)), right(list->get_clip(clip + 1));
-        // MLT splits the cut but not its filters; Shotcut copies them across.
-        if (left && right && right->filter_count() == 0)
-            copyFilters(*left, *right);
+        splitClip(*list, clip, position);
         return true;
     });
 }
@@ -616,11 +679,7 @@ bool Project::splitAll(int position) {
     return edit([&] {
         for (int t : targets) {
             auto list = playlist(t);
-            const int clip = clipAt(t, position);
-            list->split_at(position);
-            std::unique_ptr<Mlt::Producer> left(list->get_clip(clip)), right(list->get_clip(clip + 1));
-            if (left && right && right->filter_count() == 0)
-                copyFilters(*left, *right);
+            splitClip(*list, clipAt(t, position), position);
         }
         return true;
     });
@@ -687,6 +746,10 @@ bool Project::trimIn(int track, int clip, int delta) {
         return false;
     return edit([&] {
         list->resize_clip(clip, in + delta, out);
+        {
+            std::unique_ptr<Mlt::Producer> trimmed(list->get_clip(clip));
+            retimeFilters(*trimmed);
+        }
         if (delta < 0) {
             Timeline::resizeBlank(*list, clip - 1, delta);
         } else {
@@ -711,6 +774,10 @@ bool Project::trimOut(int track, int clip, int delta) {
         return false;
     return edit([&] {
         list->resize_clip(clip, in, out + delta);
+        {
+            std::unique_ptr<Mlt::Producer> trimmed(list->get_clip(clip));
+            retimeFilters(*trimmed);
+        }
         if (!last) {
             if (list->is_blank(clip + 1))
                 Timeline::resizeBlank(*list, clip + 1, -delta);
@@ -807,4 +874,304 @@ void Project::setDirty(bool dirty) {
         return;
     m_dirty = dirty;
     emit dirtyChanged();
+}
+
+std::unique_ptr<Mlt::Producer> Project::clipCut(int track, int clip) const {
+    auto list = playlist(track);
+    if (!list || clip < 0 || clip >= list->count() || list->is_blank(clip) || isBackground(track))
+        return nullptr;
+    return std::unique_ptr<Mlt::Producer>(list->get_clip(clip));
+}
+
+std::unique_ptr<Mlt::Filter> Project::findFilter(Mlt::Producer &cut, const char *name) const {
+    Mlt::Producer parent = cut.parent();
+    for (Mlt::Producer *owner : {&cut, &parent}) {
+        for (int i = 0; i < owner->filter_count(); ++i) {
+            std::unique_ptr<Mlt::Filter> filter(owner->filter(i));
+            if (filter && qstrcmp(filter->get(kFilter), name) == 0)
+                return filter;
+        }
+    }
+    return nullptr;
+}
+
+int Project::fadeFrames(Mlt::Producer &cut, const char *name, bool in) const {
+    auto filter = findFilter(cut, name);
+    return filter ? qMax(1, filter->get_int(in ? kAnimIn : kAnimOut)) : 0;
+}
+
+void Project::splitClip(Mlt::Playlist &list, int clip, int position) {
+    list.split_at(position);
+    std::unique_ptr<Mlt::Producer> left(list.get_clip(clip)), right(list.get_clip(clip + 1));
+    if (!left || !right)
+        return;
+    // MLT splits the cut but not its filters; Shotcut copies them across.
+    if (right->filter_count() == 0)
+        copyFilters(*left, *right);
+    removeFilter(*left, "fadeOutBrightness", false);
+    removeFilter(*left, "fadeOutVolume", false);
+    removeFilter(*right, "fadeInBrightness", false);
+    removeFilter(*right, "fadeInVolume", false);
+    retimeFilters(*left);
+    retimeFilters(*right);
+}
+
+void Project::removeFilter(Mlt::Producer &cut, const char *name, bool includeMedia) {
+    Mlt::Producer parent = cut.parent();
+    QList<Mlt::Producer *> owners{&cut};
+    if (includeMedia)
+        owners << &parent;
+    for (Mlt::Producer *owner : owners) {
+        for (int i = owner->filter_count() - 1; i >= 0; --i) {
+            std::unique_ptr<Mlt::Filter> filter(owner->filter(i));
+            if (filter && qstrcmp(filter->get(kFilter), name) == 0)
+                owner->detach(*filter);
+        }
+    }
+}
+
+std::unique_ptr<Mlt::Filter> Project::ensureFilter(Mlt::Producer &cut, const char *name, const char *service) {
+    if (auto existing = findFilter(cut, name))
+        return existing;
+    auto filter = std::make_unique<Mlt::Filter>(*m_profile, service);
+    if (!filter->is_valid())
+        return nullptr;
+    filter->set(kFilter, name);
+    // Shotcut fits a clip's filters to the clip.
+    filter->set_in_and_out(cut.get_in(), cut.get_out());
+    cut.attach(*filter);
+    return filter;
+}
+
+void Project::writeFade(Mlt::Filter &filter, const QString &kind, int frames, int length) {
+    const FadeSpec *spec = fadeSpec(kind);
+    frames = qBound(2, frames, qMax(2, length));
+    const double from = spec->audio ? -60 : 0, to = spec->audio ? 0 : 1;
+    const char *property = spec->audio ? "level" : (filter.get_int("alpha") != 1 && filter.get("alpha") ? "alpha" : "level");
+    if (!spec->audio && !filter.get("alpha"))
+        filter.set("alpha", 1);
+    QString animation;
+    if (spec->in) {
+        animation = QString("0=%1;%2=%3").arg(from).arg(frames - 1).arg(to);
+        filter.set(kAnimIn, frames);
+    } else {
+        animation = QString("%1=%2;%3=%4").arg(length - frames).arg(to).arg(length - 1).arg(from);
+        filter.set(kAnimOut, frames);
+    }
+    filter.set(property, animation.toUtf8().constData());
+}
+
+void Project::retimeFilters(Mlt::Producer &cut) {
+    const int length = cut.get_playtime();
+    for (int i = 0; i < cut.filter_count(); ++i) {
+        std::unique_ptr<Mlt::Filter> filter(cut.filter(i));
+        if (!filter || filter->get_int("_loader"))
+            continue;
+        filter->set_in_and_out(cut.get_in(), cut.get_out());
+        const QString name = QString::fromUtf8(filter->get(kFilter));
+        static const QHash<QString, QString> kinds{{"fadeInBrightness", "videoIn"},
+                                                   {"fadeOutBrightness", "videoOut"},
+                                                   {"fadeInVolume", "audioIn"},
+                                                   {"fadeOutVolume", "audioOut"}};
+        if (kinds.contains(name)) {
+            const int frames = filter->get_int(name.startsWith("fadeIn") ? kAnimIn : kAnimOut);
+            writeFade(*filter, kinds.value(name), frames > 0 ? qMin(frames, length) : qMin(length, qRound(fps())),
+                      length);
+        }
+    }
+}
+
+QVariantMap Project::clipProperties(int track, int clip) const {
+    auto cut = clipCut(track, clip);
+    if (!cut)
+        return {};
+    Mlt::Producer parent = cut->parent();
+    const QString resource = mediaResource(parent);
+    auto frames = [&](const char *name, const char *anim) {
+        auto filter = findFilter(*cut, name);
+        return filter ? qMax(1, filter->get_int(anim)) : 0;
+    };
+    double gain = 0;
+    if (auto filter = findFilter(*cut, "audioGain"))
+        gain = filter->get_double("level");
+    QVariantMap transform;
+    if (auto filter = findFilter(*cut, "affineSizePosition")) {
+        // Animated values report their first keyframe here.
+        mlt_animation animation = filter->get_animation("transition.rect");
+        mlt_rect rect = filter->anim_get_rect("transition.rect", 0);
+        transform = QVariantMap{{"x", rect.x},
+                                {"y", rect.y},
+                                {"width", rect.w},
+                                {"height", rect.h},
+                                {"rotation", filter->anim_get_double("transition.fix_rotate_x", 0)},
+                                {"animated", animation && mlt_animation_key_count(animation) > 1}};
+    }
+    const bool timewarp = qstrcmp(parent.get("mlt_service"), "timewarp") == 0;
+    return QVariantMap{{"track", track},
+                       {"clip", clip},
+                       {"name", QFileInfo(resource).fileName().isEmpty() ? QString::fromUtf8(parent.get("mlt_service"))
+                                                                         : QFileInfo(resource).fileName()},
+                       {"resource", resource},
+                       {"in", cut->get_in()},
+                       {"out", cut->get_out()},
+                       {"length", cut->get_playtime()},
+                       {"speed", clipSpeed(parent)},
+                       {"keepPitch", timewarp && parent.get_int("warp_pitch")},
+                       {"canChangeSpeed", QString::fromUtf8(parent.get("mlt_service")).startsWith("avformat") || timewarp},
+                       {"hasAudio", parent.get_int("audio_index") >= 0 && parent.get("audio_index")},
+                       {"hasVideo", isAudioTrack(track) ? false : true},
+                       {"mediaWidth", mediaSize(parent).width()},
+                       {"mediaHeight", mediaSize(parent).height()},
+                       {"gain", gain},
+                       {"videoIn", frames("fadeInBrightness", kAnimIn)},
+                       {"videoOut", frames("fadeOutBrightness", kAnimOut)},
+                       {"audioIn", frames("fadeInVolume", kAnimIn)},
+                       {"audioOut", frames("fadeOutVolume", kAnimOut)},
+                       {"transform", transform}};
+}
+
+bool Project::setClipSpeed(int track, int clip, double speed, bool keepPitch) {
+    auto list = playlist(track);
+    auto cut = clipCut(track, clip);
+    if (!cut)
+        return false;
+    speed = qBound(0.05, speed, 20.0);
+    Mlt::Producer parent = cut->parent();
+    const double oldSpeed = clipSpeed(parent);
+    const bool oldPitch = parent.get_int("warp_pitch");
+    if (qAbs(speed - oldSpeed) < 1e-4 && (speed == 1.0 || oldPitch == keepPitch))
+        return false;
+    const QString resource = mediaResource(parent);
+    const QByteArray spec = qAbs(speed - 1.0) < 1e-4 ? resource.toUtf8()
+                                                      : (QString::number(speed, 'g', 6) + ":" + resource).toUtf8();
+    auto media = qAbs(speed - 1.0) < 1e-4 ? std::make_unique<Mlt::Producer>(*m_profile, spec.constData())
+                                           : std::make_unique<Mlt::Producer>(*m_profile, "timewarp", spec.constData());
+    if (!media->is_valid())
+        return fail(tr("%1 cannot play at %2×.").arg(QFileInfo(resource).fileName()).arg(speed));
+    // Keep what the media was told (streams, Shotcut's notes), not what it is.
+    static const QStringList kept{"audio_index", "video_index", "astream", "vstream", "set.test_audio",
+                                  "set.test_image", "force_aspect_ratio", "video_delay"};
+    for (int i = 0; i < parent.count(); ++i) {
+        const QString name = QString::fromUtf8(parent.get_name(i));
+        if ((name.startsWith("shotcut:") && name != kCaption) || kept.contains(name))
+            media->set(name.toUtf8().constData(), parent.get(i));
+    }
+    const QString file = QFileInfo(resource).fileName();
+    media->set(kCaption, (qAbs(speed - 1.0) < 1e-4 ? file : QString("%1 (%2x)").arg(file).arg(speed)).toUtf8().constData());
+    if (qAbs(speed - 1.0) >= 1e-4) {
+        media->set("warp_pitch", keepPitch ? 1 : 0);
+        media->set("shotcut:producer", parent.get("shotcut:producer") ? parent.get("shotcut:producer") : "avformat");
+    }
+
+    const int oldLength = cut->get_playtime();
+    const int in = qMax(0, int(std::floor(cut->get_in() * oldSpeed / speed)));
+    const int length = qMax(1, qRound(oldLength * oldSpeed / speed));
+    const int out = qMin(media->get_length() - 1, in + length - 1);
+
+    return edit([&] {
+        Mlt::Producer replacement(media->cut(in, out));
+        copyFilters(*cut, replacement);
+        // Filters Shotcut put on the media itself (like Size, Position &
+        // Rotate on a single-use clip) move to the new clip too.
+        copyFilters(parent, replacement);
+        list->remove(clip);
+        list->insert(replacement, clip, in, out);
+        const int delta = (out - in + 1) - oldLength;
+        const bool last = clip == list->count() - 1;
+        if (!last) {
+            if (delta < 0)
+                list->insert_blank(clip + 1, -delta - 1);
+            else if (delta > 0 && list->is_blank(clip + 1))
+                Timeline::resizeBlank(*list, clip + 1, -qMin(delta, list->clip_length(clip + 1)));
+        }
+        list->consolidate_blanks(0);
+        std::unique_ptr<Mlt::Producer> placed(list->get_clip(clip));
+        retimeFilters(*placed);
+        return true;
+    });
+}
+
+bool Project::setClipGain(int track, int clip, double decibels) {
+    auto cut = clipCut(track, clip);
+    if (!cut)
+        return false;
+    decibels = qBound(-70.0, decibels, 24.0);
+    auto existing = findFilter(*cut, "audioGain");
+    if (!existing && qAbs(decibels) < 0.05)
+        return false;
+    if (existing && qAbs(existing->get_double("level") - decibels) < 0.05)
+        return false;
+    return edit([&] {
+        if (qAbs(decibels) < 0.05) {
+            removeFilter(*cut, "audioGain");
+            return true;
+        }
+        auto filter = ensureFilter(*cut, "audioGain", "volume");
+        if (!filter)
+            return false;
+        filter->set("level", decibels);
+        return true;
+    });
+}
+
+bool Project::setClipFade(int track, int clip, const QString &kind, int frames) {
+    const FadeSpec *spec = fadeSpec(kind);
+    auto cut = clipCut(track, clip);
+    if (!spec || !cut)
+        return false;
+    auto existing = findFilter(*cut, spec->name);
+    if (!existing && frames <= 0)
+        return false;
+    if (existing && existing->get_int(spec->in ? kAnimIn : kAnimOut) == frames)
+        return false;
+    return edit([&] {
+        if (frames <= 0) {
+            removeFilter(*cut, spec->name);
+            return true;
+        }
+        auto filter = ensureFilter(*cut, spec->name, spec->service);
+        if (!filter)
+            return false;
+        filter->set_in_and_out(cut->get_in(), cut->get_out());
+        writeFade(*filter, kind, frames, cut->get_playtime());
+        return true;
+    });
+}
+
+bool Project::setClipTransform(int track, int clip, double x, double y, double width, double height,
+                               double rotation) {
+    auto cut = clipCut(track, clip);
+    if (!cut || width < 1 || height < 1)
+        return false;
+    return edit([&] {
+        auto filter = ensureFilter(*cut, "affineSizePosition", "affine");
+        if (!filter)
+            return false;
+        if (!filter->get("transition.fill")) {
+            // Shotcut's defaults for a new Size, Position & Rotate.
+            filter->set("background", "color:#00000000");
+            filter->set("transition.fill", 1);
+            filter->set("transition.distort", 0);
+            filter->set("transition.valign", "middle");
+            filter->set("transition.halign", "center");
+            filter->set("transition.threads", 0);
+            filter->set(kAnimIn, 0);
+            filter->set(kAnimOut, 0);
+        }
+        const QString rect = QString("%1 %2 %3 %4 1").arg(x, 0, 'g', 10).arg(y, 0, 'g', 10)
+                                 .arg(width, 0, 'g', 10).arg(height, 0, 'g', 10);
+        filter->set("transition.rect", rect.toUtf8().constData());
+        filter->set("transition.fix_rotate_x", rotation);
+        return true;
+    });
+}
+
+bool Project::clearClipTransform(int track, int clip) {
+    auto cut = clipCut(track, clip);
+    if (!cut || !findFilter(*cut, "affineSizePosition"))
+        return false;
+    return edit([&] {
+        removeFilter(*cut, "affineSizePosition");
+        return true;
+    });
 }

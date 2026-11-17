@@ -370,6 +370,114 @@ private slots:
         QCOMPARE(project.width(), 3840);
     }
 
+    QString makeVideo(const QString &name) {
+        const QString video = m_dir.filePath(name);
+        if (QFileInfo::exists(video))
+            return video;
+        QProcess ffmpeg;
+        ffmpeg.start("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=50:duration=2",
+                                "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-shortest",
+                                "-pix_fmt", "yuv420p", video});
+        ffmpeg.waitForFinished(30000);
+        return video;
+    }
+
+    void fadesAreShotcutFilters() {
+        Project project;
+        openFixture(project);
+        const int t = v1(project);
+        QVERIFY(project.setClipFade(t, 0, "videoIn", 10));
+        QVERIFY(project.setClipFade(t, 0, "audioOut", 20));
+        QVariantMap props = project.clipProperties(t, 0);
+        QCOMPARE(props["videoIn"].toInt(), 10);
+        QCOMPARE(props["audioOut"].toInt(), 20);
+        QCOMPARE(clips(project, "V1").at(0).toMap()["fadeIn"].toInt(), 10);
+        const QString xml = project.toXml();
+        QVERIFY(xml.contains("fadeInBrightness"));
+        QVERIFY(xml.contains("0=0;9=1"));
+        QVERIFY(xml.contains("fadeOutVolume"));
+        QVERIFY(xml.contains("30=0;49=-60"));
+        // Splitting keeps the fade-in on the left and the fade-out on the right.
+        QVERIFY(project.split(t, 25));
+        QCOMPARE(project.clipProperties(t, 0)["videoIn"].toInt(), 10);
+        QCOMPARE(project.clipProperties(t, 0)["audioOut"].toInt(), 0);
+        QCOMPARE(project.clipProperties(t, 1)["videoIn"].toInt(), 0);
+        QCOMPARE(project.clipProperties(t, 1)["audioOut"].toInt(), 20);
+        // Removing.
+        QVERIFY(project.setClipFade(t, 0, "videoIn", 0));
+        QCOMPARE(project.clipProperties(t, 0)["videoIn"].toInt(), 0);
+    }
+
+    void fadeOutFollowsATrim() {
+        Project project;
+        openFixture(project);
+        const int t = v1(project);
+        QVERIFY(project.setClipFade(t, 1, "videoOut", 10));
+        QVERIFY(project.toXml().contains("40=1;49=0"));
+        QVERIFY(project.trimOut(t, 1, -10));
+        QVERIFY(project.toXml().contains("30=1;39=0"));
+    }
+
+    void gainAndTransform() {
+        Project project;
+        openFixture(project);
+        const int t = v1(project);
+        QVERIFY(project.setClipGain(t, 0, 6));
+        QCOMPARE(project.clipProperties(t, 0)["gain"].toDouble(), 6.0);
+        QVERIFY(project.setClipGain(t, 0, 0));
+        QVERIFY(!project.toXml().contains("audioGain"));
+
+        QVERIFY(project.setClipTransform(t, 0, -140, 140, 360, 640, -90));
+        const QVariantMap transform = project.clipProperties(t, 0)["transform"].toMap();
+        QCOMPARE(transform["x"].toDouble(), -140.0);
+        QCOMPARE(transform["height"].toDouble(), 640.0);
+        QCOMPARE(transform["rotation"].toDouble(), -90.0);
+        const QString xml = project.toXml();
+        QVERIFY(xml.contains("affineSizePosition"));
+        QVERIFY(xml.contains(R"(<property name="transition.rect">-140 140 360 640 1</property>)"));
+        QVERIFY(project.clearClipTransform(t, 0));
+        QVERIFY(project.clipProperties(t, 0)["transform"].toMap().isEmpty());
+    }
+
+    void changesSpeedLikeShotcut() {
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("ffmpeg is not installed");
+        const QString video = makeVideo("speed.mp4");
+        Project project;
+        QVERIFY(project.open(video));
+        const int t = v1(project);
+        QVERIFY(project.addMedia(video, t));
+        QCOMPARE(layout(project, "V1"), QString("0:100 100:100"));
+        QVERIFY(project.setClipFade(t, 0, "videoOut", 10));
+
+        // 1.25x: the first clip shortens, leaving the second where it was.
+        QVERIFY(project.setClipSpeed(t, 0, 1.25, true));
+        QCOMPARE(layout(project, "V1"), QString("0:80 100:100"));
+        QVariantMap props = project.clipProperties(t, 0);
+        QCOMPARE(props["speed"].toDouble(), 1.25);
+        QVERIFY(props["keepPitch"].toBool());
+        QCOMPARE(props["resource"].toString(), QFileInfo(video).absoluteFilePath());
+        QCOMPARE(props["videoOut"].toInt(), 10);
+        QVERIFY(project.toXml().contains("70=1;79=0"));
+        QCOMPARE(clips(project, "V1").at(0).toMap()["name"].toString(), QString("speed.mp4 (1.25x)"));
+
+        // It survives a save, and Shotcut's own reading of it.
+        QVERIFY(project.saveAs(m_dir.filePath("speed.mlt")));
+        Project reopened;
+        QVERIFY(reopened.open(m_dir.filePath("speed.mlt")));
+        QCOMPARE(reopened.clipProperties(t, 0)["speed"].toDouble(), 1.25);
+        QCOMPARE(layout(reopened, "V1"), QString("0:80 100:100"));
+
+        // Slower grows into the gap; back to 1x restores plain media.
+        QVERIFY(project.setClipSpeed(t, 0, 0.8, false));
+        QCOMPARE(layout(project, "V1"), QString("0:125 125:100"));
+        QVERIFY(project.setClipSpeed(t, 0, 1.0, false));
+        QCOMPARE(project.clipProperties(t, 0)["speed"].toDouble(), 1.0);
+        QCOMPARE(clips(project, "V1").at(0).toMap()["length"].toInt(), 100);
+        project.undo();
+        QCOMPARE(project.clipProperties(t, 0)["speed"].toDouble(), 0.8);
+    }
+
     void opensPlainMltFiles() {
         // A single producer, not a timeline, becomes the one clip on V1.
         const QString path = m_dir.filePath("plain.mlt");

@@ -83,6 +83,21 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
 
+    // A clip's settings for the properties panel: name, file, speed, gain,
+    // fades, and size/position/rotation, read from the same filters and
+    // producers Shotcut uses.
+    Q_INVOKABLE QVariantMap clipProperties(int track, int clip) const;
+    // Speed through a timewarp producer, as Shotcut's clip properties do.
+    Q_INVOKABLE bool setClipSpeed(int track, int clip, double speed, bool keepPitch);
+    // Gain in dB through Shotcut's "Gain / Volume" filter; 0 removes it.
+    Q_INVOKABLE bool setClipGain(int track, int clip, double decibels);
+    // kind is videoIn, videoOut, audioIn or audioOut; 0 frames removes the fade.
+    Q_INVOKABLE bool setClipFade(int track, int clip, const QString &kind, int frames);
+    // Shotcut's "Size, Position & Rotate" (affine) filter, in project pixels.
+    Q_INVOKABLE bool setClipTransform(int track, int clip, double x, double y, double width, double height,
+                                      double rotation);
+    Q_INVOKABLE bool clearClipTransform(int track, int clip);
+
     // The clip index on the track covering the frame, or -1 for blank space.
     Q_INVOKABLE int clipAt(int track, int position) const;
     Q_INVOKABLE QString timecode(int frames) const;
@@ -118,6 +133,19 @@ private:
     void adjustBackground();
     std::unique_ptr<Mlt::Producer> createMedia(const QString &path);
     void copyFilters(Mlt::Producer &from, Mlt::Producer &to);
+    std::unique_ptr<Mlt::Producer> clipCut(int track, int clip) const;
+    // The clip's filter Shotcut knows by this name, on the cut or its media.
+    std::unique_ptr<Mlt::Filter> findFilter(Mlt::Producer &cut, const char *name) const;
+    void removeFilter(Mlt::Producer &cut, const char *name, bool includeMedia = true);
+    int fadeFrames(Mlt::Producer &cut, const char *name, bool in) const;
+    // Splits a clip, giving each half the filters, with the fade-out kept on
+    // the right half and the fade-in on the left.
+    void splitClip(Mlt::Playlist &list, int clip, int position);
+    std::unique_ptr<Mlt::Filter> ensureFilter(Mlt::Producer &cut, const char *name, const char *service);
+    // Re-fits every filter to the clip's in and out, and rebuilds fades, after
+    // the clip's length changes.
+    void retimeFilters(Mlt::Producer &cut);
+    void writeFade(Mlt::Filter &filter, const QString &kind, int frames, int length);
     void setPath(const QString &path);
     void setDirty(bool dirty);
     QString root() const;

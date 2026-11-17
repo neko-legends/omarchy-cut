@@ -17,6 +17,7 @@
 #include "theme.h"
 #include "translator.h"
 #include "videooutput.h"
+#include "waveforms.h"
 
 int main(int argc, char *argv[]) {
     QStringList arguments;
@@ -56,8 +57,10 @@ int main(int argc, char *argv[]) {
     Player player(&project);
     Exporter exporter(&project);
     PortalFilePicker picker;
+    Waveforms waveforms;
 
     qmlRegisterType<VideoOutput>("OmarchyCut", 1, 0, "VideoOutput");
+    qmlRegisterType<WaveformItem>("OmarchyCut", 1, 0, "Waveform");
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

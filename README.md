@@ -24,6 +24,12 @@ Hyprland tiles, floats, moves and resizes it like any other.
 - Splits, lifts, ripple-deletes, moves (across tracks of the same kind) and
   trims clips, with snapping to the playhead and clip edges. Every edit is
   one undo step.
+- Shows each clip's waveform, on audio and video clips alike, to cut on
+  the beat; zoom with the slider, + and −, or Ctrl+wheel.
+- Clip properties beside the preview: speed (Shotcut's timewarp, with an
+  option to keep pitch), gain, fade in and out for picture and sound, and
+  size, position and rotation with Fit, Fill and quarter turns. All are
+  stored as the same filters Shotcut uses, so it reads and edits them too.
 - Adds video and audio tracks, hides and mutes them.
 - Saves MLT XML atomically, keeping everything it doesn't edit: filters,
   transitions, Shotcut's playlist bin and `shotcut:` properties.
