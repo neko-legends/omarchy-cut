@@ -28,7 +28,9 @@ Hyprland tiles, floats, moves and resizes it like any other.
   the beat; zoom with the slider, + and −, or Ctrl+wheel.
 - Clip properties beside the preview: speed (Shotcut's timewarp, with an
   option to keep pitch), gain, fade in and out for picture and sound, and
-  size, position and rotation with Fit, Fill and quarter turns. All are
+  size, position and rotation with Fit, Fill and quarter turns. Drag a
+  value's name sideways, or drag the picture in the preview, and watch it
+  change as you go; each drag is one undo step. All are
   stored as the same filters Shotcut uses, so it reads and edits them too.
 - Drag a track's name to reorder tracks; higher video tracks draw on top,
   also in projects from Shotcut. Drop files on the preview to put them on a

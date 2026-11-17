@@ -38,6 +38,105 @@ Pane {
     }
     function number(text) { return Number.fromLocaleString(Qt.locale(), text) }
 
+    // The rectangle shown and edited: the one being dragged, else the
+    // clip's, else the whole frame.
+    property var liveRect: null
+    property var dragStart: null
+    readonly property var rect: liveRect ? liveRect
+                                         : hasTransform ? clipTransform
+                                                        : { x: 0, y: 0, width: project.width, height: project.height, rotation: 0 }
+    // About one project pixel per screen pixel on a 1080-wide frame, more on bigger ones.
+    readonly property real pixelStep: Math.max(1, project.width / 1080)
+
+    function scalePercent(r) {
+        const quarter = Math.abs(Math.round(r.rotation / 90)) % 2 === 1
+        return 100 * r.width / (quarter ? project.height : project.width)
+    }
+    function scaleAround(r, from, factor) {
+        r.width = Math.max(1, from.width * factor)
+        r.height = Math.max(1, from.height * factor)
+        r.x = from.x + from.width / 2 - r.width / 2
+        r.y = from.y + from.height / 2 - r.height / 2
+    }
+    // Shows the selected clip while it is being changed.
+    function ensurePlayheadInClip() {
+        for (const t of project.tracks) {
+            if (t.index !== track)
+                continue
+            for (const c of t.clips)
+                if (c.index === clip && (player.position < c.start || player.position >= c.start + c.length))
+                    player.seek(c.start)
+        }
+    }
+    function beginDrag() {
+        if (!hasClip)
+            return
+        ensurePlayheadInClip()
+        dragStart = Object.assign({}, rect)
+        project.beginLiveEdit()
+    }
+    function dragTo(r) {
+        if (!dragStart)
+            return
+        liveRect = r
+        project.liveClipTransform(track, clip, r.x, r.y, r.width, r.height, r.rotation)
+    }
+    function scrubTo(key, delta) {
+        if (!dragStart)
+            return
+        const r = Object.assign({}, dragStart)
+        if (key === "scale")
+            scaleAround(r, dragStart, Math.max(0.02, 1 + delta / 100))
+        else if (key === "width" || key === "height")
+            r[key] = Math.max(1, dragStart[key] + delta)
+        else
+            r[key] = dragStart[key] + delta
+        dragTo(r)
+    }
+    function moveBy(dx, dy) {
+        if (!dragStart)
+            return
+        dragTo(Object.assign({}, dragStart, { x: dragStart.x + dx, y: dragStart.y + dy }))
+    }
+    function endDrag() {
+        if (!dragStart)
+            return
+        dragStart = null
+        project.endLiveEdit()
+        liveRect = null
+    }
+
+    // A name that changes its value when dragged sideways.
+    component ScrubLabel: Label {
+        id: scrub
+        property var panelRef
+        property string key
+        property real step: 1
+        color: area.pressed || area.containsMouse ? theme.accent : "#e4e4e8"
+        font.underline: area.containsMouse
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            anchors.margins: -6
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: Qt.SizeHorCursor
+            property real startX: 0
+            onPressed: mouse => {
+                startX = mapToItem(null, mouse.x, 0).x
+                scrub.panelRef.beginDrag()
+            }
+            onPositionChanged: mouse => {
+                if (!pressed)
+                    return
+                const dx = mapToItem(null, mouse.x, 0).x - startX
+                scrub.panelRef.scrubTo(scrub.key, dx * scrub.step * (mouse.modifiers & Qt.ShiftModifier ? 0.1 : 1))
+            }
+            onReleased: scrub.panelRef.endDrag()
+            onCanceled: scrub.panelRef.endDrag()
+        }
+    }
+
     // Size, position and rotation presets. Shotcut's affine filter fits the
     // picture inside the rectangle, keeping its shape, then turns the
     // rectangle about its center.
@@ -63,7 +162,7 @@ Pane {
     }
     function rotate(by) {
         const W = project.width, H = project.height
-        const r = hasTransform ? clipTransform : { x: 0, y: 0, width: W, height: H, rotation: 0 }
+        const r = rect
         const cx = r.x + r.width / 2, cy = r.y + r.height / 2
         let rotation = r.rotation + by
         if (rotation > 180) rotation -= 360
@@ -272,8 +371,8 @@ Pane {
                     spacing: 4
                     Button { text: qsTr("Fit"); flat: true; focusPolicy: Qt.NoFocus; onClicked: panel.fitOrFill(false) }
                     Button { text: qsTr("Fill"); flat: true; focusPolicy: Qt.NoFocus; onClicked: panel.fitOrFill(true) }
-                    Button { text: qsTr("⟲ 90°"); flat: true; focusPolicy: Qt.NoFocus; onClicked: panel.rotate(-90) }
-                    Button { text: qsTr("⟳ 90°"); flat: true; focusPolicy: Qt.NoFocus; onClicked: panel.rotate(90) }
+                    Button { text: qsTr("Turn left"); flat: true; focusPolicy: Qt.NoFocus; onClicked: panel.rotate(-90) }
+                    Button { text: qsTr("Turn right"); flat: true; focusPolicy: Qt.NoFocus; onClicked: panel.rotate(90) }
                     Button {
                         text: qsTr("Reset")
                         flat: true
@@ -282,32 +381,50 @@ Pane {
                         onClicked: project.clearClipTransform(panel.track, panel.clip)
                     }
                 }
+                Label {
+                    visible: !!panel.props.hasVideo
+                    text: qsTr("Drag a name left or right to change it (Shift for fine steps), or drag the picture in the preview to move it.")
+                    color: "#8c8c95"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
                 GridLayout {
                     id: rectGrid
                     visible: !!panel.props.hasVideo
                     columns: 4
                     columnSpacing: 8
-                    readonly property var r: panel.hasTransform ? panel.clipTransform
-                                                                : { x: 0, y: 0, width: project.width, height: project.height, rotation: 0 }
                     function apply(key, text) {
                         const value = panel.number(text)
                         if (isNaN(value))
                             return
-                        const r = Object.assign({}, rectGrid.r)
-                        r[key] = value
+                        const r = Object.assign({}, panel.rect)
+                        if (key === "scale") {
+                            const factor = Math.max(0.01, value / Math.max(1, panel.scalePercent(r)))
+                            panel.scaleAround(r, r, factor)
+                        } else {
+                            r[key] = value
+                        }
                         project.setClipTransform(panel.track, panel.clip, r.x, r.y, r.width, r.height, r.rotation)
                     }
-                    Label { text: "X" }
-                    Field { text: Math.round(parent.r.x); onEditingFinished: parent.apply("x", text) }
-                    Label { text: "Y" }
-                    Field { text: Math.round(parent.r.y); onEditingFinished: parent.apply("y", text) }
-                    Label { text: qsTr("Width") }
-                    Field { text: Math.round(parent.r.width); onEditingFinished: parent.apply("width", text) }
-                    Label { text: qsTr("Height") }
-                    Field { text: Math.round(parent.r.height); onEditingFinished: parent.apply("height", text) }
-                    Label { text: qsTr("Rotation") }
-                    Field { text: parent.r.rotation.toLocaleString(Qt.locale(), 'f', 1); onEditingFinished: parent.apply("rotation", text) }
-                    Label { text: "°" }
+                    ScrubLabel { panelRef: panel; key: "x"; step: panel.pixelStep; text: "X" }
+                    Field { text: Math.round(panel.rect.x); onEditingFinished: rectGrid.apply("x", text) }
+                    ScrubLabel { panelRef: panel; key: "y"; step: panel.pixelStep; text: "Y" }
+                    Field { text: Math.round(panel.rect.y); onEditingFinished: rectGrid.apply("y", text) }
+                    ScrubLabel { panelRef: panel; key: "width"; step: panel.pixelStep; text: qsTr("Width") }
+                    Field { text: Math.round(panel.rect.width); onEditingFinished: rectGrid.apply("width", text) }
+                    ScrubLabel { panelRef: panel; key: "height"; step: panel.pixelStep; text: qsTr("Height") }
+                    Field { text: Math.round(panel.rect.height); onEditingFinished: rectGrid.apply("height", text) }
+                    ScrubLabel { panelRef: panel; key: "scale"; step: 0.5; text: qsTr("Scale") }
+                    Field {
+                        text: Math.round(panel.scalePercent(panel.rect)) + "%"
+                        onEditingFinished: rectGrid.apply("scale", text.replace("%", ""))
+                    }
+                    ScrubLabel { panelRef: panel; key: "rotation"; step: 0.5; text: qsTr("Rotation") }
+                    Field {
+                        text: panel.rect.rotation.toLocaleString(Qt.locale(), 'f', 1) + "°"
+                        onEditingFinished: rectGrid.apply("rotation", text.replace("°", ""))
+                    }
                 }
                 Label {
                     visible: !!panel.clipTransform.animated

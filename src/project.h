@@ -108,6 +108,12 @@ public:
     Q_INVOKABLE bool setClipTransform(int track, int clip, double x, double y, double width, double height,
                                       double rotation);
     Q_INVOKABLE bool clearClipTransform(int track, int clip);
+    // Dragging a value: changes show in the preview as they happen, and the
+    // whole drag becomes one undo step when it ends.
+    Q_INVOKABLE void beginLiveEdit();
+    Q_INVOKABLE bool liveClipTransform(int track, int clip, double x, double y, double width, double height,
+                                       double rotation);
+    Q_INVOKABLE void endLiveEdit();
 
     // The clip index on the track covering the frame, or -1 for blank space.
     Q_INVOKABLE int clipAt(int track, int position) const;
@@ -129,6 +135,8 @@ signals:
     void aboutToReplaceTractor();
     void tractorReplaced();
     void errorOccurred(const QString &message);
+    // The picture changed but the timeline did not (a live drag).
+    void previewChanged();
 
 private:
     bool fail(const QString &message);
@@ -162,6 +170,7 @@ private:
     // the clip's length changes.
     void retimeFilters(Mlt::Producer &cut);
     void writeFade(Mlt::Filter &filter, const QString &kind, int frames, int length);
+    bool applyTransform(Mlt::Producer &cut, double x, double y, double width, double height, double rotation);
     void setPath(const QString &path);
     void setDirty(bool dirty);
     QString root() const;
@@ -174,6 +183,8 @@ private:
     bool m_dirty = false;
     QStringList m_undo, m_redo;
     QString m_error;
+    QString m_liveBefore;
+    bool m_liveChanged = false;
 };
 
 namespace Timeline {

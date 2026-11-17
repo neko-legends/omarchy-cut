@@ -539,6 +539,30 @@ private slots:
         QVERIFY(project.clipProperties(t, 0)["transform"].toMap().isEmpty());
     }
 
+    void aLiveDragIsOneUndoStep() {
+        Project project;
+        openFixture(project);
+        const int t = v1(project);
+        QSignalSpy preview(&project, &Project::previewChanged), timeline(&project, &Project::timelineChanged);
+        project.beginLiveEdit();
+        for (int x = 0; x <= 100; x += 10)
+            QVERIFY(project.liveClipTransform(t, 0, x, 0, 640, 360, 0));
+        QCOMPARE(preview.count(), 11);
+        QCOMPARE(timeline.count(), 0);
+        QVERIFY(!project.canUndo());
+        project.endLiveEdit();
+        QCOMPARE(timeline.count(), 1);
+        QCOMPARE(project.clipProperties(t, 0)["transform"].toMap()["x"].toDouble(), 100.0);
+        QVERIFY(project.dirty());
+        project.undo();
+        QVERIFY(project.clipProperties(t, 0)["transform"].toMap().isEmpty());
+        QVERIFY(!project.canUndo());
+        // A drag that changed nothing leaves no step behind.
+        project.beginLiveEdit();
+        project.endLiveEdit();
+        QVERIFY(!project.canUndo());
+    }
+
     void changesSpeedLikeShotcut() {
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             QSKIP("ffmpeg is not installed");

@@ -1291,32 +1291,72 @@ bool Project::setClipFade(int track, int clip, const QString &kind, int frames) 
     });
 }
 
+bool Project::applyTransform(Mlt::Producer &cut, double x, double y, double width, double height,
+                             double rotation) {
+    auto filter = ensureFilter(cut, "affineSizePosition", "affine");
+    if (!filter)
+        return false;
+    if (!filter->get("transition.fill")) {
+        // Shotcut's defaults for a new Size, Position & Rotate.
+        filter->set("background", "color:#00000000");
+        filter->set("transition.fill", 1);
+        filter->set("transition.distort", 0);
+        filter->set("transition.valign", "middle");
+        filter->set("transition.halign", "center");
+        filter->set("transition.threads", 0);
+        filter->set(kAnimIn, 0);
+        filter->set(kAnimOut, 0);
+    }
+    const QString rect = QString("%1 %2 %3 %4 1").arg(x, 0, 'g', 10).arg(y, 0, 'g', 10)
+                             .arg(width, 0, 'g', 10).arg(height, 0, 'g', 10);
+    filter->set("transition.rect", rect.toUtf8().constData());
+    filter->set("transition.fix_rotate_x", rotation);
+    return true;
+}
+
 bool Project::setClipTransform(int track, int clip, double x, double y, double width, double height,
                                double rotation) {
     auto cut = clipCut(track, clip);
     if (!cut || width < 1 || height < 1)
         return false;
-    return edit([&] {
-        auto filter = ensureFilter(*cut, "affineSizePosition", "affine");
-        if (!filter)
-            return false;
-        if (!filter->get("transition.fill")) {
-            // Shotcut's defaults for a new Size, Position & Rotate.
-            filter->set("background", "color:#00000000");
-            filter->set("transition.fill", 1);
-            filter->set("transition.distort", 0);
-            filter->set("transition.valign", "middle");
-            filter->set("transition.halign", "center");
-            filter->set("transition.threads", 0);
-            filter->set(kAnimIn, 0);
-            filter->set(kAnimOut, 0);
-        }
-        const QString rect = QString("%1 %2 %3 %4 1").arg(x, 0, 'g', 10).arg(y, 0, 'g', 10)
-                                 .arg(width, 0, 'g', 10).arg(height, 0, 'g', 10);
-        filter->set("transition.rect", rect.toUtf8().constData());
-        filter->set("transition.fix_rotate_x", rotation);
-        return true;
-    });
+    return edit([&] { return applyTransform(*cut, x, y, width, height, rotation); });
+}
+
+void Project::beginLiveEdit() {
+    if (!m_tractor)
+        return;
+    m_liveBefore = toXml();
+    m_liveChanged = false;
+}
+
+bool Project::liveClipTransform(int track, int clip, double x, double y, double width, double height,
+                                double rotation) {
+    auto cut = clipCut(track, clip);
+    if (!cut || width < 1 || height < 1 || m_liveBefore.isEmpty())
+        return false;
+    m_tractor->lock();
+    const bool changed = applyTransform(*cut, x, y, width, height, rotation);
+    m_tractor->unlock();
+    if (changed) {
+        m_liveChanged = true;
+        emit previewChanged();
+    }
+    return changed;
+}
+
+void Project::endLiveEdit() {
+    const QString before = m_liveBefore;
+    m_liveBefore.clear();
+    if (!m_liveChanged || before.isEmpty())
+        return;
+    m_liveChanged = false;
+    m_undo.append(before);
+    if (m_undo.size() > kUndoLimit)
+        m_undo.removeFirst();
+    m_redo.clear();
+    setDirty(true);
+    emit historyChanged();
+    emit timelineChanged();
 }
 
 bool Project::clearClipTransform(int track, int clip) {

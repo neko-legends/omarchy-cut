@@ -21,6 +21,8 @@ Player::Player(Project *project, QObject *parent) : QObject(parent), m_project(p
         else
             refresh();
     });
+    // A live drag changes the picture only; show it without a seek.
+    connect(project, &Project::previewChanged, this, &Player::refresh);
     attach();
 }
 

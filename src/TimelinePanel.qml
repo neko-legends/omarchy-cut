@@ -561,10 +561,15 @@ Item {
                                 clipItem.moveRows = 0
                                 if (frames === 0 && rows === 0)
                                     return
-                                const toTrack = timeline.tracks[row.index + rows].index
-                                if (project.moveClip(row.modelData.index, clipItem.modelData.index, toTrack, clipItem.modelData.start + frames))
-                                    timeline.selectedTrack = toTrack
-                                timeline.selectedClip = project.clipAt(toTrack, clipItem.modelData.start + frames)
+                                // The move rebuilds this delegate; keep what is needed
+                                // in locals so nothing reaches into it afterwards.
+                                const tl = timeline
+                                const toTrack = tl.tracks[row.index + rows].index
+                                const start = clipItem.modelData.start + frames
+                                const moved = project.moveClip(row.modelData.index, clipItem.modelData.index, toTrack, start)
+                                if (moved)
+                                    tl.selectedTrack = toTrack
+                                tl.selectedClip = moved ? project.clipAt(toTrack, start) : -1
                             }
                             onCanceled: { clipItem.moveFrames = 0; clipItem.moveRows = 0 }
                         }

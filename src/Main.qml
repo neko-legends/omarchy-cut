@@ -327,6 +327,33 @@ ApplicationWindow {
                         enabled: project.hasTimeline
                         onDoubleTapped: win.previewDetached = !win.previewDetached
                     }
+                    // Dragging the picture moves the selected clip.
+                    readonly property bool canMoveClip: clipProps.visible && !!clipProps.props.hasVideo && !win.previewDetached
+                    DragHandler {
+                        target: null
+                        enabled: parent.canMoveClip
+                        cursorShape: Qt.SizeAllCursor
+                        onActiveChanged: active ? clipProps.beginDrag() : clipProps.endDrag()
+                        onTranslationChanged: {
+                            if (active && video.pictureRect.width > 0)
+                                clipProps.moveBy(translation.x * project.width / video.pictureRect.width,
+                                                 translation.y * project.height / video.pictureRect.height)
+                        }
+                    }
+                    // The selected clip's frame, drawn over the picture.
+                    Rectangle {
+                        visible: parent.canMoveClip
+                        readonly property real scale: video.pictureRect.width / Math.max(1, project.width)
+                        x: video.x + video.pictureRect.x + clipProps.rect.x * scale
+                        y: video.y + video.pictureRect.y + clipProps.rect.y * scale
+                        width: clipProps.rect.width * scale
+                        height: clipProps.rect.height * scale
+                        rotation: clipProps.rect.rotation
+                        color: "transparent"
+                        border.color: theme.accent
+                        border.width: 1
+                        opacity: 0.8
+                    }
                     Column {
                         anchors.centerIn: parent
                         spacing: 8
@@ -404,6 +431,7 @@ ApplicationWindow {
                 }
 
                 ClipProperties {
+                    id: clipProps
                     visible: project.hasTimeline && timeline.selectedClip >= 0
                     track: timeline.selectedTrack
                     clip: timeline.selectedClip
