@@ -16,7 +16,9 @@ Rectangle {
             ["← / →", qsTr("Step one frame")],
             ["Shift+← / →", qsTr("Step one second")],
             ["↑ / ↓", qsTr("Previous or next edit point")],
-            ["Home / End", qsTr("Start or end of the timeline")] ] },
+            ["Home / End", qsTr("Start or end of the timeline")],
+            ["P", qsTr("Pop the preview out to its own window, or dock it")],
+            ["F", qsTr("Fullscreen the popped-out preview")] ] },
         { title: qsTr("Editing"), keys: [
             ["S", qsTr("Split at the playhead")],
             ["Delete", qsTr("Remove the clip, leaving a gap")],
@@ -29,7 +31,8 @@ Rectangle {
             ["+ / −", qsTr("Zoom in or out")],
             ["0", qsTr("Fit the timeline to the window")],
             ["Ctrl+Wheel", qsTr("Zoom at the pointer")],
-            [qsTr("Drag"), qsTr("Move a clip, or trim it by its edges")] ] },
+            [qsTr("Drag"), qsTr("Move a clip, or trim it by its edges")],
+            [qsTr("Drag the top bar"), qsTr("Move the window, like a title bar")] ] },
         { title: qsTr("Project"), keys: [
             ["Ctrl+O", qsTr("Open a project or media")],
             ["Ctrl+S / Ctrl+Shift+S", qsTr("Save or save as")],

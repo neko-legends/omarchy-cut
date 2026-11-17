@@ -21,6 +21,16 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
+    // The preview can live in its own window, on another monitor.
+    property bool previewDetached: false
+    onPreviewDetachedChanged: {
+        if (previewDetached) {
+            previewWindow.show()
+            previewWindow.raise()
+        } else {
+            previewWindow.hide()
+        }
+    }
     property bool closing: false
     // Runs once a save picked in the dialog succeeds.
     property var afterSave: null
@@ -152,7 +162,8 @@ ApplicationWindow {
     // Every key, application-wide. Buttons never take focus, so Space always
     // reaches the player.
     Shortcut { sequences: ["?", "Shift+?", "F1"]; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
-    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; onActivated: { if (win.helpVisible) win.helpVisible = false; else timeline.selectedClip = -1 } }
+    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; onActivated: if (project.hasTimeline || win.previewDetached) win.previewDetached = !win.previewDetached }
+    Shortcut { sequence: "Esc"; onActivated: { if (win.helpVisible) win.helpVisible = false; else timeline.selectedClip = -1 } }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.quit() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: player.toggle() }
     Shortcut { sequence: "K"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(0) }
@@ -199,6 +210,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 color: "#141417"
+                // Omarchy windows have no title bar; this bar stands in for
+                // one, handing the drag to Hyprland as a window move.
+                DragHandler {
+                    target: null
+                    onActiveChanged: if (active) win.startSystemMove()
+                }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 14
@@ -259,11 +276,32 @@ ApplicationWindow {
                         id: video
                         anchors.fill: parent
                         anchors.margins: 10
-                        source: player
+                        visible: !win.previewDetached
+                        source: win.previewDetached ? null : player
                         aspect: project.displayAspect
                     }
+                    TapHandler {
+                        enabled: project.hasTimeline
+                        onDoubleTapped: win.previewDetached = !win.previewDetached
+                    }
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 8
+                        visible: win.previewDetached
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: qsTr("The preview is in its own window")
+                            font.pixelSize: 16
+                            color: "#cfcfd4"
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: qsTr("Press P or double-click here to bring it back.")
+                            color: "#8c8c95"
+                        }
+                    }
                     Rectangle {
-                        visible: project.hasTimeline
+                        visible: project.hasTimeline && !win.previewDetached
                         x: video.x + video.pictureRect.x - 1
                         y: video.y + video.pictureRect.y - 1
                         width: video.pictureRect.width + 2
@@ -364,6 +402,15 @@ ApplicationWindow {
                                 font.bold: true
                             }
                             Item { Layout.fillWidth: true }
+                            ToolButton {
+                                focusPolicy: Qt.NoFocus
+                                enabled: project.hasTimeline || win.previewDetached
+                                text: win.previewDetached ? qsTr("Dock preview") : qsTr("Pop out preview")
+                                font.pixelSize: 12
+                                onClicked: win.previewDetached = !win.previewDetached
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Put the preview in its own window, to move to another monitor (P)")
+                            }
                             Label {
                                 visible: timeline.selectedTrack >= 0
                                 text: qsTr("Track %1").arg(timeline.trackName(timeline.selectedTrack))
@@ -392,6 +439,11 @@ ApplicationWindow {
             visible: win.helpVisible
             onDismissed: win.helpVisible = false
         }
+    }
+
+    PreviewWindow {
+        id: previewWindow
+        onDock: win.previewDetached = false
     }
 
     Dialog {

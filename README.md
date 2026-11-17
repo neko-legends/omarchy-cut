@@ -29,6 +29,8 @@ Hyprland tiles, floats, moves and resizes it like any other.
   transitions, Shotcut's playlist bin and `shotcut:` properties.
 - Exports H.264/AAC MP4 (or MKV/MOV) with `melt`, writing beside the target
   and renaming when done, and never over a file the project uses.
+- Pops the preview out into its own window (P) to put on another monitor:
+  drag the picture to move it, double-click or F for fullscreen, P to dock.
 - Follows the Omarchy theme accent, window rounding and language live.
 
 ## Shortcuts
@@ -41,6 +43,8 @@ Hyprland tiles, floats, moves and resizes it like any other.
 | Shift+← / → | Step one second |
 | ↑ / ↓ | Previous or next edit point |
 | Home / End | Start or end of the timeline |
+| P | Pop the preview out to its own window, or dock it |
+| F | Fullscreen the popped-out preview (Esc leaves) |
 | S | Split at the playhead (selected track, or every track) |
 | Delete | Remove the clip, leaving a gap |
 | X / Shift+Delete | Remove the clip and close the gap |
@@ -57,7 +61,8 @@ Hyprland tiles, floats, moves and resizes it like any other.
 | Q | Quit (asks first when there are unsaved changes) |
 
 Drag a clip to move it, and drag its edges to trim it. Drop files on the
-window to open or add them.
+window to open or add them. Drag the top bar to move the window, as you
+would a title bar; Super+drag works too, as on every Omarchy window.
 
 ## Command line
 

@@ -83,5 +83,16 @@
   "%1 is not media MLT can play.": "%1 er ikke et medie, som MLT kan afspille.",
   "Choose where to save the project first.": "Vælg først, hvor projektet skal gemmes.",
   "There is nothing to save yet.": "Der er intet at gemme endnu.",
-  "%1 cannot be written: %2": "%1 kan ikke skrives: %2"
+  "%1 cannot be written: %2": "%1 kan ikke skrives: %2",
+  "%1 preview — Omarchy Cut": "%1 forhåndsvisning — Omarchy Cut",
+  "F fullscreen · P dock": "F fuld skærm · P fastgør",
+  "The preview is in its own window": "Forhåndsvisningen er i sit eget vindue",
+  "Press P or double-click here to bring it back.": "Tryk P eller dobbeltklik her for at hente den tilbage.",
+  "Dock preview": "Fastgør forhåndsvisning",
+  "Pop out preview": "Løsriv forhåndsvisning",
+  "Put the preview in its own window, to move to another monitor (P)": "Læg forhåndsvisningen i sit eget vindue, så den kan flyttes til en anden skærm (P)",
+  "Pop the preview out to its own window, or dock it": "Løsriv forhåndsvisningen til sit eget vindue, eller fastgør den",
+  "Fullscreen the popped-out preview": "Vis den løsrevne forhåndsvisning i fuld skærm",
+  "Drag the top bar": "Træk i topbjælken",
+  "Move the window, like a title bar": "Flyt vinduet, som med en titellinje"
 }
