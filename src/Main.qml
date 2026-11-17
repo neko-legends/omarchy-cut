@@ -471,6 +471,7 @@ ApplicationWindow {
 
                     TimelinePanel {
                         id: timeline
+                        onAddMediaRequested: picker.openFiles("add", qsTr("Add media to the timeline"), "media", true)
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                     }

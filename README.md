@@ -30,7 +30,8 @@ Hyprland tiles, floats, moves and resizes it like any other.
   option to keep pitch), gain, fade in and out for picture and sound, and
   size, position and rotation with Fit, Fill and quarter turns. All are
   stored as the same filters Shotcut uses, so it reads and edits them too.
-- Adds video and audio tracks, hides and mutes them.
+- Right-click a clip, a track or empty space to split or remove clips, add
+  or remove video and audio tracks, hide and mute them, or add media.
 - Saves MLT XML atomically, keeping everything it doesn't edit: filters,
   transitions, Shotcut's playlist bin and `shotcut:` properties.
 - Exports H.264/AAC MP4 (or MKV/MOV) with `melt`, writing beside the target
@@ -56,7 +57,7 @@ Hyprland tiles, floats, moves and resizes it like any other.
 | X / Shift+Delete | Remove the clip and close the gap |
 | Ctrl+Z / Ctrl+Shift+Z | Undo or redo |
 | A | Add media to the end of the track |
-| T / Shift+T | Add a video or audio track |
+| T / Shift+T | Add a video or audio track (also on right-click) |
 | H / M | Hide or mute the selected track |
 | + / − / 0 | Zoom in, out, or fit the timeline |
 | Ctrl+Wheel | Zoom at the pointer |

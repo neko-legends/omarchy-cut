@@ -78,6 +78,8 @@ public:
     Q_INVOKABLE bool trimIn(int track, int clip, int delta);
     Q_INVOKABLE bool trimOut(int track, int clip, int delta);
     Q_INVOKABLE int addTrack(bool audio);
+    // Removes the track, its clips, and the transitions that mix it in.
+    Q_INVOKABLE bool removeTrack(int track);
     Q_INVOKABLE bool toggleHidden(int track);
     Q_INVOKABLE bool toggleMuted(int track);
     Q_INVOKABLE void undo();

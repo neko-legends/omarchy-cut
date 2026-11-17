@@ -32,7 +32,8 @@ Rectangle {
             ["0", qsTr("Fit the timeline to the window")],
             ["Ctrl+Wheel", qsTr("Zoom at the pointer")],
             [qsTr("Drag"), qsTr("Move a clip, or trim it by its edges")],
-            [qsTr("Drag the top bar"), qsTr("Move the window, like a title bar")] ] },
+            [qsTr("Drag the top bar"), qsTr("Move the window, like a title bar")],
+            [qsTr("Right-click"), qsTr("Add or remove tracks, split or remove clips")] ] },
         { title: qsTr("Project"), keys: [
             ["Ctrl+O", qsTr("Open a project or media")],
             ["Ctrl+S / Ctrl+Shift+S", qsTr("Save or save as")],

@@ -25,6 +25,112 @@ Item {
     readonly property color accent: theme.accent
 
     signal emptyClicked()
+    signal addMediaRequested()
+
+    // Right-click menu for clips, tracks and empty space. Items that do not
+    // apply to what was clicked are hidden.
+    // Wayland does not tell apps where the pointer is on screen, so the
+    // menu opens at the click's position within the item clicked.
+    function openMenu(track, clip, frame, item, x, y) {
+        menu.clickedTrack = track
+        menu.clickedClip = clip
+        menu.clickedFrame = frame
+        if (track >= 0)
+            selectedTrack = track
+        selectedClip = clip
+        const p = item.mapToItem(timeline, x, y)
+        menu.popup(timeline, p.x, p.y)
+    }
+    function trackData(index) {
+        for (let i = 0; i < tracks.length; ++i)
+            if (tracks[i].index === index)
+                return tracks[i]
+        return null
+    }
+    function clipData(track, clip) {
+        const t = trackData(track)
+        if (!t)
+            return null
+        for (let i = 0; i < t.clips.length; ++i)
+            if (t.clips[i].index === clip)
+                return t.clips[i]
+        return null
+    }
+
+    Menu {
+        id: menu
+        width: 300
+        background: Rectangle {
+            implicitWidth: 300
+            color: "#1c1c21"
+            border.color: "#2e2e35"
+            radius: Math.min(6, theme.radius)
+        }
+        property int clickedTrack: -1
+        property int clickedClip: -1
+        property int clickedFrame: 0
+        readonly property var trackInfo: timeline.trackData(clickedTrack)
+        readonly property var clipInfo: timeline.clipData(clickedTrack, clickedClip)
+        readonly property bool onClip: !!clipInfo
+        readonly property bool onTrack: !!trackInfo
+        readonly property bool playheadInClip: onClip && player.position > clipInfo.start
+                                               && player.position < clipInfo.start + clipInfo.length
+
+        component Item_: MenuItem { height: visible ? implicitHeight : 0 }
+        component Line: MenuSeparator { height: visible ? implicitHeight : 0 }
+
+        Item_ {
+            visible: menu.onClip
+            enabled: menu.playheadInClip
+            text: qsTr("Split at playhead")
+            onTriggered: project.split(menu.clickedTrack, player.position)
+        }
+        Item_ {
+            visible: menu.onClip
+            text: qsTr("Remove clip, leaving a gap")
+            onTriggered: { project.lift(menu.clickedTrack, menu.clickedClip); timeline.selectedClip = -1 }
+        }
+        Item_ {
+            visible: menu.onClip
+            text: qsTr("Remove clip and close the gap")
+            onTriggered: { project.rippleDelete(menu.clickedTrack, menu.clickedClip); timeline.selectedClip = -1 }
+        }
+        Line { visible: menu.onClip }
+        Item_ {
+            visible: menu.onTrack && !menu.trackInfo?.audio
+            text: menu.onTrack && menu.trackInfo?.hidden ? qsTr("Show track") : qsTr("Hide track")
+            onTriggered: project.toggleHidden(menu.clickedTrack)
+        }
+        Item_ {
+            visible: menu.onTrack
+            text: menu.onTrack && menu.trackInfo?.muted ? qsTr("Unmute track") : qsTr("Mute track")
+            onTriggered: project.toggleMuted(menu.clickedTrack)
+        }
+        Item_ {
+            visible: menu.onTrack
+            text: menu.onTrack ? qsTr("Remove track %1").arg(menu.trackInfo?.name) : ""
+            onTriggered: {
+                project.removeTrack(menu.clickedTrack)
+                timeline.selectedTrack = -1
+                timeline.selectedClip = -1
+            }
+        }
+        Line { visible: menu.onTrack }
+        Item_ {
+            text: qsTr("Add video track")
+            enabled: project.hasTimeline
+            onTriggered: { const t = project.addTrack(false); if (t >= 0) timeline.selectedTrack = t }
+        }
+        Item_ {
+            text: qsTr("Add audio track")
+            enabled: project.hasTimeline
+            onTriggered: { const t = project.addTrack(true); if (t >= 0) timeline.selectedTrack = t }
+        }
+        Item_ {
+            text: menu.onTrack ? qsTr("Add media to %1…").arg(menu.trackInfo?.name) : qsTr("Add media…")
+            onTriggered: timeline.addMediaRequested()
+        }
+    }
 
     readonly property real minimumZoom: 0.005
     readonly property real maximumZoom: 40
@@ -146,7 +252,12 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: {
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                timeline.openMenu(modelData.index, -1, player.position, parent, mouse.x, mouse.y)
+                                return
+                            }
                             timeline.selectedTrack = modelData.index
                             timeline.selectedClip = -1
                         }
@@ -234,7 +345,16 @@ Item {
         MouseArea {
             width: flick.contentWidth
             height: flick.contentHeight
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressed: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    // Below the last track there is no track to act on.
+                    const below = mouse.y >= timeline.rowTop(timeline.tracks.length)
+                    const row = timeline.rowAt(mouse.y)
+                    timeline.openMenu(below || mouse.y <= timeline.rulerHeight || row < 0 ? -1 : timeline.tracks[row].index,
+                                      -1, timeline.frameAt(mouse.x), flick.contentItem, mouse.x, mouse.y)
+                    return
+                }
                 const row = timeline.rowAt(mouse.y)
                 if (row >= 0 && mouse.y > timeline.rulerHeight)
                     timeline.selectedTrack = timeline.tracks[row].index
@@ -242,7 +362,7 @@ Item {
                 player.seek(timeline.frameAt(mouse.x))
                 timeline.emptyClicked()
             }
-            onPositionChanged: mouse => { if (pressed) player.seek(timeline.frameAt(mouse.x)) }
+            onPositionChanged: mouse => { if (pressed && pressedButtons & Qt.LeftButton) player.seek(timeline.frameAt(mouse.x)) }
         }
 
         // Rows and their clips.
@@ -359,7 +479,14 @@ Item {
                             cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                             property real pressX: 0
                             property real pressY: 0
+                            property bool dragging: false
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onPressed: mouse => {
+                                dragging = mouse.button === Qt.LeftButton
+                                if (!dragging) {
+                                    timeline.openMenu(row.modelData.index, clipItem.modelData.index, player.position, body, mouse.x, mouse.y)
+                                    return
+                                }
                                 timeline.selectedTrack = row.modelData.index
                                 timeline.selectedClip = clipItem.modelData.index
                                 const p = mapToItem(flick.contentItem, mouse.x, mouse.y)
@@ -367,6 +494,8 @@ Item {
                                 pressY = p.y
                             }
                             onPositionChanged: mouse => {
+                                if (!dragging)
+                                    return
                                 const p = mapToItem(flick.contentItem, mouse.x, mouse.y)
                                 const start = clipItem.modelData.start
                                 let frames = Math.round((p.x - pressX) / timeline.framePixels)
@@ -380,6 +509,9 @@ Item {
                                 clipItem.moveRows = timeline.tracks[target].audio === row.modelData.audio ? target - row.index : 0
                             }
                             onReleased: {
+                                if (!dragging)
+                                    return
+                                dragging = false
                                 const frames = clipItem.moveFrames, rows = clipItem.moveRows
                                 clipItem.moveFrames = 0
                                 clipItem.moveRows = 0

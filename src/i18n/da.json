@@ -118,5 +118,19 @@
   "Height": "Højde",
   "Rotation": "Rotation",
   "This clip's position is animated in Shotcut; editing here replaces the animation.": "Klippets placering er animeret i Shotcut; redigering her erstatter animationen.",
-  "%1 cannot play at %2×.": "%1 kan ikke afspilles ved %2×."
+  "%1 cannot play at %2×.": "%1 kan ikke afspilles ved %2×.",
+  "Split at playhead": "Del ved afspilningshovedet",
+  "Remove clip, leaving a gap": "Fjern klip og efterlad et hul",
+  "Remove clip and close the gap": "Fjern klip og luk hullet",
+  "Show track": "Vis spor",
+  "Hide track": "Skjul spor",
+  "Unmute track": "Slå lyd til på spor",
+  "Mute track": "Slå lyd fra på spor",
+  "Remove track %1": "Fjern spor %1",
+  "Add video track": "Tilføj videospor",
+  "Add audio track": "Tilføj lydspor",
+  "Add media to %1…": "Tilføj medier til %1…",
+  "Add media…": "Tilføj medier…",
+  "Right-click": "Højreklik",
+  "Add or remove tracks, split or remove clips": "Tilføj eller fjern spor, del eller fjern klip"
 }

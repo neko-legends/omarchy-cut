@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -229,6 +230,37 @@ private slots:
         QCOMPARE(layout(project, "V1"), QString("0:50"));
         QCOMPARE(layout(project, "V2"), QString("10:50"));
         QCOMPARE(project.tracks().at(0).toMap()["name"].toString(), QString("V2"));
+    }
+
+    void removesTracksWithTheirTransitions() {
+        Project project;
+        openFixture(project);
+        const int v2 = project.addTrack(false);
+        QVERIFY(project.moveClip(v1(project), 1, v2, 0));
+        QVERIFY(project.removeTrack(trackNamed(project, "A1")["index"].toInt()));
+        QCOMPARE(project.tracks().size(), 2);
+        QVERIFY(trackNamed(project, "A1").isEmpty());
+        QCOMPARE(layout(project, "V2"), QString("0:50"));
+        // Every remaining transition joins the background to a real track,
+        // and no track is mixed in twice.
+        const QString xml = project.toXml();
+        QStringList pairs;
+        QRegularExpression transition(R"(<transition[^>]*>(.*?)</transition>)", QRegularExpression::DotMatchesEverythingOption);
+        for (auto it = transition.globalMatch(xml); it.hasNext();) {
+            const QString body = it.next().captured(1);
+            const auto field = [&](const char *name) {
+                return QRegularExpression(QString(R"(<property name="%1">([^<]*)</property>)").arg(name)).match(body).captured(1);
+            };
+            QCOMPARE(field("a_track"), QString("0"));
+            QVERIFY(field("b_track").toInt() >= 1 && field("b_track").toInt() <= 2);
+            const QString pair = field("mlt_service") + field("b_track");
+            QVERIFY2(!pairs.contains(pair), qPrintable(pair));
+            pairs << pair;
+        }
+        QVERIFY(pairs.contains("mix1") && pairs.contains("mix2") && pairs.contains("qtblend2"));
+        project.undo();
+        QVERIFY(!trackNamed(project, "A1").isEmpty());
+        QVERIFY(!project.removeTrack(0));  // The black background stays.
     }
 
     void trimsWithoutRipple() {

@@ -803,6 +803,31 @@ int Project::addTrack(bool audio) {
     return index;
 }
 
+bool Project::removeTrack(int track) {
+    if (!playlist(track) || isBackground(track))
+        return false;
+    return edit([&] {
+        // MLT shifts the transitions of later tracks down, but leaves the
+        // ones on this track behind pointing at its neighbours, so take
+        // those out first.
+        std::unique_ptr<Mlt::Field> field(m_tractor->field());
+        QList<mlt_service> doomed;
+        for (mlt_service service = mlt_service_producer(field->get_service()); service;
+             service = mlt_service_producer(service)) {
+            mlt_properties properties = MLT_SERVICE_PROPERTIES(service);
+            if (qstrcmp(mlt_properties_get(properties, "mlt_type"), "transition") != 0)
+                break;
+            if (mlt_properties_get_int(properties, "a_track") == track
+                || mlt_properties_get_int(properties, "b_track") == track)
+                doomed << service;
+        }
+        for (mlt_service service : doomed)
+            mlt_field_disconnect_service(field->get_field(), service);
+        m_tractor->remove_track(track);
+        return true;
+    });
+}
+
 bool Project::toggleHidden(int track) {
     auto list = playlist(track);
     if (!list || isBackground(track) || isAudioTrack(track))
