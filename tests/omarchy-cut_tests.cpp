@@ -448,6 +448,59 @@ private slots:
         QCOMPARE(refused.count(), 1);
     }
 
+    void changesCanvasResolution() {
+        Project project;
+        openFixture(project);
+        const int origW = project.width();
+        const int origH = project.height();
+        QVERIFY(origW > 0 && origH > 0);
+
+        // Portrait 1080p preset
+        QVERIFY(project.setResolution(1080, 1920));
+        QCOMPARE(project.width(), 1080);
+        QCOMPARE(project.height(), 1920);
+        QVERIFY(qAbs(project.displayAspect() - (1080.0 / 1920.0)) < 1e-4);
+        QVERIFY(project.dirty());
+
+        // Saving and reopening preserves the chosen canvas resolution
+        const QString saved = m_dir.filePath("portrait-canvas.mlt");
+        QVERIFY(project.saveAs(saved));
+        Project reopened;
+        QVERIFY(reopened.open(saved));
+        QCOMPARE(reopened.width(), 1080);
+        QCOMPARE(reopened.height(), 1920);
+        QVERIFY(qAbs(reopened.displayAspect() - (1080.0 / 1920.0)) < 1e-4);
+
+        // 2K / 4K / 720p landscape & portrait and odd-pixel rounding to even
+        QVERIFY(project.setResolution(2560, 1440));
+        QCOMPARE(project.width(), 2560);
+        QCOMPARE(project.height(), 1440);
+        QVERIFY(project.setResolution(1081, 1921));
+        QCOMPARE(project.width(), 1080);
+        QCOMPARE(project.height(), 1920);
+
+        // Invalid dimensions fail cleanly without altering state
+        QVERIFY(!project.setResolution(0, 1080));
+        QVERIFY(!project.setResolution(10, 1080));
+        QVERIFY(!project.setResolution(20000, 1080));
+        QCOMPARE(project.width(), 1080);
+        QCOMPARE(project.height(), 1920);
+
+        // Undo/redo restores prior and updated canvas resolutions
+        project.undo();
+        QCOMPARE(project.width(), 2560);
+        QCOMPARE(project.height(), 1440);
+        project.undo();
+        QCOMPARE(project.width(), 1080);
+        QCOMPARE(project.height(), 1920);
+        project.undo();
+        QCOMPARE(project.width(), origW);
+        QCOMPARE(project.height(), origH);
+        project.redo();
+        QCOMPARE(project.width(), 1080);
+        QCOMPARE(project.height(), 1920);
+    }
+
     void previewLeavesTheProjectSizeAlone() {
         // The preview renders smaller; the project, its saves and exports must not.
         qputenv("SDL_AUDIODRIVER", "dummy");

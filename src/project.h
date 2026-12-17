@@ -108,6 +108,9 @@ public:
     Q_INVOKABLE bool setClipTransform(int track, int clip, double x, double y, double width, double height,
                                       double rotation);
     Q_INVOKABLE bool clearClipTransform(int track, int clip);
+
+    // Changes the project canvas resolution (even pixels, 16..16384) as one undo step.
+    Q_INVOKABLE bool setResolution(int width, int height);
     // Dragging a value: changes show in the preview as they happen, and the
     // whole drag becomes one undo step when it ends.
     Q_INVOKABLE void beginLiveEdit();

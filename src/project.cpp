@@ -8,6 +8,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <algorithm>
+#include <numeric>
 #include <clocale>
 
 namespace {
@@ -384,13 +385,69 @@ bool Project::adoptRoot(std::unique_ptr<Mlt::Producer> root) {
 }
 
 bool Project::loadXml(const QString &xml, const QString &rootDirectory) {
-    // A snapshot keeps the profile it was taken with.
+    // A snapshot carries its own <profile>, so restoring undo/redo also restores
+    // any canvas resolution change made since the snapshot was taken.
     const QByteArray data = xml.toUtf8();
-    auto root = std::make_unique<Mlt::Producer>(*m_profile, "xml-string", data.constData());
+    auto nextProfile = std::make_unique<Mlt::Profile>();
+    nextProfile->set_explicit(0);
+    auto root = std::make_unique<Mlt::Producer>(*nextProfile, "xml-string", data.constData());
     if (!root->is_valid())
         return fail(tr("The project could not be read."));
+    nextProfile->set_explicit(1);
+    emit aboutToReplaceTractor();
+    m_tractor.reset();
+    m_root.reset();
+    m_profile = std::move(nextProfile);
     m_root_directory = rootDirectory;
     return adoptRoot(std::move(root));
+}
+
+bool Project::setResolution(int width, int height) {
+    if (!m_tractor)
+        return false;
+    if (width < 16 || height < 16 || width > 16384 || height > 16384)
+        return fail(tr("Resolution must be between 16 and 16384 pixels."));
+    const int w = width & ~1;
+    const int h = height & ~1;
+    if (w == m_profile->width() && h == m_profile->height())
+        return true;
+
+    const QString before = toXml();
+    auto nextProfile = std::make_unique<Mlt::Profile>();
+    const int g = std::gcd(w, h);
+    nextProfile->set_width(w);
+    nextProfile->set_height(h);
+    nextProfile->set_sample_aspect(1, 1);
+    nextProfile->set_display_aspect(w / g, h / g);
+    nextProfile->set_frame_rate(m_profile->frame_rate_num(), m_profile->frame_rate_den());
+    nextProfile->set_progressive(m_profile->progressive());
+    nextProfile->set_colorspace(m_profile->colorspace());
+    nextProfile->set_explicit(1);
+
+    Mlt::Consumer consumer(*nextProfile, "xml", "string");
+    consumer.set("store", "shotcut");
+    consumer.set("root", root().toUtf8().constData());
+    consumer.set("title", "omarchy-cut");
+    consumer.connect(*m_tractor);
+    consumer.run();
+    const QByteArray data = QByteArray(consumer.get("string"));
+    auto root = std::make_unique<Mlt::Producer>(*nextProfile, "xml-string", data.constData());
+    if (!root->is_valid())
+        return fail(tr("The project could not be resized."));
+
+    m_undo.append(before);
+    if (m_undo.size() > kUndoLimit)
+        m_undo.removeFirst();
+    m_redo.clear();
+    emit aboutToReplaceTractor();
+    m_tractor.reset();
+    m_root.reset();
+    m_profile = std::move(nextProfile);
+    if (!adoptRoot(std::move(root)))
+        return false;
+    setDirty(true);
+    emit historyChanged();
+    return true;
 }
 
 bool Project::open(const QString &path) {

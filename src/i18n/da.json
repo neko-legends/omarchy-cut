@@ -138,5 +138,16 @@
   "Drag a name left or right to change it (Shift for fine steps), or drag the picture in the preview to move it.": "Træk et navn til venstre eller højre for at ændre det (Shift for fine trin), eller træk billedet i forhåndsvisningen for at flytte det.",
   "Scale": "Skala",
   "Turn left": "Drej til venstre",
-  "Turn right": "Drej til højre"
+  "Turn right": "Drej til højre",
+  "Change canvas resolution": "Skift lærredsopløsning",
+  "Canvas resolution": "Lærredsopløsning",
+  "Swap": "Byt",
+  "Swap width and height": "Byt bredde og højde",
+  "Landscape": "Liggende",
+  "Portrait": "Stående",
+  "Square": "Kvadratisk",
+  "Custom": "Brugerdefineret",
+  "Apply": "Anvend",
+  "Resolution must be between 16 and 16384 pixels.": "Opløsningen skal være mellem 16 og 16384 pixels.",
+  "The project could not be resized.": "Projektets størrelse kunne ikke ændres."
 }

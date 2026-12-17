@@ -197,41 +197,43 @@ ApplicationWindow {
         function onFinished(output) { win.showMessage(qsTr("Exported %1").arg(output)) }
     }
 
+    readonly property bool editingText: activeFocusItem !== null && activeFocusItem.cursorPosition !== undefined
+
     // Every key, application-wide. Buttons never take focus, so Space always
-    // reaches the player.
-    Shortcut { sequences: ["?", "Shift+?", "F1"]; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
-    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; onActivated: if (project.hasTimeline || win.previewDetached) win.previewDetached = !win.previewDetached }
-    Shortcut { sequence: "Esc"; onActivated: { if (win.helpVisible) win.helpVisible = false; else timeline.selectedClip = -1 } }
-    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.quit() }
-    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: player.toggle() }
-    Shortcut { sequence: "K"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(0) }
-    Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(1) }
-    Shortcut { sequence: "J"; context: Qt.ApplicationShortcut; onActivated: player.shuttle(-1) }
-    Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(1) }
-    Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(-1) }
-    Shortcut { sequence: "Shift+Right"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(Math.round(project.fps)) }
-    Shortcut { sequence: "Shift+Left"; context: Qt.ApplicationShortcut; autoRepeat: true; onActivated: player.step(-Math.round(project.fps)) }
-    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; onActivated: win.seekEdit(1) }
-    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; onActivated: win.seekEdit(-1) }
-    Shortcut { sequence: "Home"; context: Qt.ApplicationShortcut; onActivated: player.seek(0) }
-    Shortcut { sequence: "End"; context: Qt.ApplicationShortcut; onActivated: player.seek(project.length - 1) }
-    Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; onActivated: win.splitHere() }
-    Shortcut { sequences: ["Delete", "Backspace"]; context: Qt.ApplicationShortcut; onActivated: win.removeSelected(false) }
-    Shortcut { sequences: ["Shift+Delete", "Shift+Backspace", "X"]; context: Qt.ApplicationShortcut; onActivated: win.removeSelected(true) }
-    Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; onActivated: project.undo() }
-    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; context: Qt.ApplicationShortcut; onActivated: project.redo() }
+    // reaches the player; disabled while typing into a text field.
+    Shortcut { sequences: ["?", "Shift+?", "F1"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.helpVisible = !win.helpVisible }
+    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: if (project.hasTimeline || win.previewDetached) win.previewDetached = !win.previewDetached }
+    Shortcut { sequence: "Esc"; onActivated: { if (resolutionPopup.visible) resolutionPopup.close(); else if (win.helpVisible) win.helpVisible = false; else timeline.selectedClip = -1 } }
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.quit() }
+    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: player.toggle() }
+    Shortcut { sequence: "K"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: player.shuttle(0) }
+    Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: player.shuttle(1) }
+    Shortcut { sequence: "J"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: player.shuttle(-1) }
+    Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; enabled: !win.editingText; autoRepeat: true; onActivated: player.step(1) }
+    Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; enabled: !win.editingText; autoRepeat: true; onActivated: player.step(-1) }
+    Shortcut { sequence: "Shift+Right"; context: Qt.ApplicationShortcut; enabled: !win.editingText; autoRepeat: true; onActivated: player.step(Math.round(project.fps)) }
+    Shortcut { sequence: "Shift+Left"; context: Qt.ApplicationShortcut; enabled: !win.editingText; autoRepeat: true; onActivated: player.step(-Math.round(project.fps)) }
+    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.seekEdit(1) }
+    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.seekEdit(-1) }
+    Shortcut { sequence: "Home"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: player.seek(0) }
+    Shortcut { sequence: "End"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: player.seek(project.length - 1) }
+    Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.splitHere() }
+    Shortcut { sequences: ["Delete", "Backspace"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.removeSelected(false) }
+    Shortcut { sequences: ["Shift+Delete", "Shift+Backspace", "X"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.removeSelected(true) }
+    Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: project.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: project.redo() }
     Shortcut { sequences: [StandardKey.Open]; context: Qt.ApplicationShortcut; onActivated: picker.openFiles("open", qsTr("Open a project or media"), "any", false) }
-    Shortcut { sequences: ["A", "Ctrl+I"]; context: Qt.ApplicationShortcut; onActivated: picker.openFiles("add", qsTr("Add media to the timeline"), "media", true) }
+    Shortcut { sequences: ["A", "Ctrl+I"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: picker.openFiles("add", qsTr("Add media to the timeline"), "media", true) }
     Shortcut { sequences: [StandardKey.Save]; context: Qt.ApplicationShortcut; onActivated: win.save() }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: win.saveAs() }
-    Shortcut { sequences: ["Ctrl+E", "E"]; context: Qt.ApplicationShortcut; onActivated: win.exportVideo() }
-    Shortcut { sequences: ["=", "+", "Ctrl+="]; context: Qt.ApplicationShortcut; onActivated: timeline.zoom(1.5) }
-    Shortcut { sequences: ["-", "Ctrl+-"]; context: Qt.ApplicationShortcut; onActivated: timeline.zoom(1 / 1.5) }
-    Shortcut { sequences: ["0", "\\"]; context: Qt.ApplicationShortcut; onActivated: timeline.fit() }
-    Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; onActivated: { const t = project.addTrack(false); if (t >= 0) timeline.selectedTrack = t } }
-    Shortcut { sequence: "Shift+T"; context: Qt.ApplicationShortcut; onActivated: { const t = project.addTrack(true); if (t >= 0) timeline.selectedTrack = t } }
-    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; onActivated: project.toggleHidden(timeline.selectedTrack) }
-    Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; onActivated: project.toggleMuted(timeline.selectedTrack) }
+    Shortcut { sequences: ["Ctrl+E", "E"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: win.exportVideo() }
+    Shortcut { sequences: ["=", "+", "Ctrl+="]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: timeline.zoom(1.5) }
+    Shortcut { sequences: ["-", "Ctrl+-"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: timeline.zoom(1 / 1.5) }
+    Shortcut { sequences: ["0", "\\"]; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: timeline.fit() }
+    Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: { const t = project.addTrack(false); if (t >= 0) timeline.selectedTrack = t } }
+    Shortcut { sequence: "Shift+T"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: { const t = project.addTrack(true); if (t >= 0) timeline.selectedTrack = t } }
+    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: project.toggleHidden(timeline.selectedTrack) }
+    Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; enabled: !win.editingText; onActivated: project.toggleMuted(timeline.selectedTrack) }
 
     Item {
         anchors.fill: parent
@@ -266,13 +268,37 @@ ApplicationWindow {
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
-                    Label {
+                    ToolButton {
+                        id: resolutionButton
                         visible: project.hasTimeline
+                        enabled: !exporter.running
+                        focusPolicy: Qt.NoFocus
                         text: qsTr("%1×%2 · %3 fps").arg(project.width).arg(project.height)
                               .arg(project.fps.toLocaleString(Qt.locale(), 'f', project.fps % 1 === 0 ? 0 : 2))
-                        color: "#8c8c95"
                         font.pixelSize: 12
-                        Layout.rightMargin: 8
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("Change canvas resolution")
+                        Layout.rightMargin: 4
+                        contentItem: RowLayout {
+                            spacing: 4
+                            Label {
+                                text: resolutionButton.text
+                                color: resolutionButton.hovered || resolutionPopup.visible ? theme.accent : "#a8a8b2"
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                text: "▾"
+                                color: resolutionButton.hovered || resolutionPopup.visible ? theme.accent : "#787882"
+                                font.pixelSize: 10
+                            }
+                        }
+                        onClicked: {
+                            if (resolutionPopup.visible)
+                                resolutionPopup.close()
+                            else
+                                resolutionPopup.open()
+                        }
                     }
                     RowLayout {
                         visible: exporter.running
@@ -604,6 +630,244 @@ ApplicationWindow {
                     project.close()
                     if (action)
                         action()
+                }
+            }
+        }
+    }
+
+
+    Popup {
+        id: resolutionPopup
+        parent: Overlay.overlay
+        x: Math.max(8, Math.min(win.width - width - 8, resolutionButton.mapToItem(Overlay.overlay, 0, 0).x + resolutionButton.width - width))
+        y: 46
+        width: 344
+        padding: 14
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        readonly property var standardPresets: [
+            { label: "720p",  lw: 1280, lh: 720,  pw: 720,  ph: 1280 },
+            { label: "1080p", lw: 1920, lh: 1080, pw: 1080, ph: 1920 },
+            { label: "2K",    lw: 2560, lh: 1440, pw: 1440, ph: 2560 },
+            { label: "4K",    lw: 3840, lh: 2160, pw: 2160, ph: 3840 }
+        ]
+        readonly property var squarePresets: [
+            { w: 1080, h: 1080 },
+            { w: 1440, h: 1440 }
+        ]
+
+        function applyResolution(w, h) {
+            if (!project.hasTimeline || exporter.running)
+                return
+            if (project.setResolution(w, h)) {
+                resolutionPopup.close()
+                win.contentItem.forceActiveFocus()
+            }
+        }
+        function applyCustom() {
+            const w = parseInt(customWidthField.text, 10)
+            const h = parseInt(customHeightField.text, 10)
+            if (isNaN(w) || isNaN(h))
+                return
+            applyResolution(w, h)
+        }
+
+        onAboutToShow: {
+            const pos = resolutionButton.mapToItem(Overlay.overlay, 0, 0)
+            x = Math.max(8, Math.min(win.width - width - 8, pos.x + resolutionButton.width - width))
+            customWidthField.text = String(project.width)
+            customHeightField.text = String(project.height)
+        }
+        onClosed: win.contentItem.forceActiveFocus()
+
+        background: Rectangle {
+            color: "#18181d"
+            border.color: "#2c2c34"
+            radius: Math.min(8, theme.radius + 2)
+        }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    text: qsTr("Canvas resolution")
+                    font.pixelSize: 13
+                    font.bold: true
+                    color: "#e4e4e8"
+                    Layout.fillWidth: true
+                }
+                ToolButton {
+                    text: qsTr("Swap")
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Swap width and height")
+                    onClicked: resolutionPopup.applyResolution(project.height, project.width)
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 3
+                columnSpacing: 6
+                rowSpacing: 6
+
+                Item { Layout.preferredWidth: 44 }
+                Label {
+                    text: qsTr("Landscape")
+                    color: "#8c8c95"
+                    font.pixelSize: 11
+                    horizontalAlignment: Text.AlignHCenter
+                    Layout.fillWidth: true
+                }
+                Label {
+                    text: qsTr("Portrait")
+                    color: "#8c8c95"
+                    font.pixelSize: 11
+                    horizontalAlignment: Text.AlignHCenter
+                    Layout.fillWidth: true
+                }
+
+                Repeater {
+                    model: resolutionPopup.standardPresets
+                    delegate: Label {
+                        required property var modelData
+                        required property int index
+                        text: modelData.label
+                        color: "#a8a8b2"
+                        font.pixelSize: 12
+                        font.bold: true
+                        Layout.row: index + 1
+                        Layout.column: 0
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+                Repeater {
+                    model: resolutionPopup.standardPresets
+                    delegate: Button {
+                        required property var modelData
+                        required property int index
+                        readonly property bool active: project.width === modelData.lw && project.height === modelData.lh
+                        text: modelData.lw + "×" + modelData.lh
+                        focusPolicy: Qt.NoFocus
+                        flat: !active
+                        highlighted: active
+                        font.pixelSize: 12
+                        implicitHeight: 32
+                        Layout.row: index + 1
+                        Layout.column: 1
+                        Layout.fillWidth: true
+                        onClicked: resolutionPopup.applyResolution(modelData.lw, modelData.lh)
+                    }
+                }
+                Repeater {
+                    model: resolutionPopup.standardPresets
+                    delegate: Button {
+                        required property var modelData
+                        required property int index
+                        readonly property bool active: project.width === modelData.pw && project.height === modelData.ph
+                        text: modelData.pw + "×" + modelData.ph
+                        focusPolicy: Qt.NoFocus
+                        flat: !active
+                        highlighted: active
+                        font.pixelSize: 12
+                        implicitHeight: 32
+                        Layout.row: index + 1
+                        Layout.column: 2
+                        Layout.fillWidth: true
+                        onClicked: resolutionPopup.applyResolution(modelData.pw, modelData.ph)
+                    }
+                }
+
+                Label {
+                    text: qsTr("Square")
+                    color: "#a8a8b2"
+                    font.pixelSize: 12
+                    font.bold: true
+                    Layout.row: 5
+                    Layout.column: 0
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Repeater {
+                    model: resolutionPopup.squarePresets
+                    delegate: Button {
+                        required property var modelData
+                        required property int index
+                        readonly property bool active: project.width === modelData.w && project.height === modelData.h
+                        text: modelData.w + "×" + modelData.h
+                        focusPolicy: Qt.NoFocus
+                        flat: !active
+                        highlighted: active
+                        font.pixelSize: 12
+                        implicitHeight: 32
+                        Layout.row: 5
+                        Layout.column: index + 1
+                        Layout.fillWidth: true
+                        onClicked: resolutionPopup.applyResolution(modelData.w, modelData.h)
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: "#26262e"
+            }
+
+            Label {
+                text: qsTr("Custom")
+                color: "#8c8c95"
+                font.pixelSize: 11
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                TextField {
+                    id: customWidthField
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    topPadding: 6
+                    bottomPadding: 6
+                    Material.containerStyle: Material.Outlined
+                    placeholderText: qsTr("Width")
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 16; top: 16384 }
+                    selectByMouse: true
+                    font.pixelSize: 12
+                    onAccepted: resolutionPopup.applyCustom()
+                }
+                Label {
+                    text: "×"
+                    color: "#8c8c95"
+                    font.pixelSize: 13
+                }
+                TextField {
+                    id: customHeightField
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    topPadding: 6
+                    bottomPadding: 6
+                    Material.containerStyle: Material.Outlined
+                    placeholderText: qsTr("Height")
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 16; top: 16384 }
+                    selectByMouse: true
+                    font.pixelSize: 12
+                    onAccepted: resolutionPopup.applyCustom()
+                }
+                Button {
+                    text: qsTr("Apply")
+                    focusPolicy: Qt.NoFocus
+                    highlighted: true
+                    font.pixelSize: 12
+                    implicitHeight: 36
+                    enabled: customWidthField.acceptableInput && customHeightField.acceptableInput
+                    onClicked: resolutionPopup.applyCustom()
                 }
             }
         }
