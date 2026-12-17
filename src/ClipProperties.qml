@@ -39,18 +39,18 @@ Pane {
     function number(text) { return Number.fromLocaleString(Qt.locale(), text) }
 
     // The rectangle shown and edited: the one being dragged, else the
-    // clip's, else the whole frame.
+    // clip's, else the media fitted to the canvas at 0 degrees.
     property var liveRect: null
     property var dragStart: null
     readonly property var rect: liveRect ? liveRect
                                          : hasTransform ? clipTransform
-                                                        : { x: 0, y: 0, width: project.width, height: project.height, rotation: 0 }
+                                                        : fitBox(0, false)
     // About one project pixel per screen pixel on a 1080-wide frame, more on bigger ones.
     readonly property real pixelStep: Math.max(1, project.width / 1080)
 
     function scalePercent(r) {
-        const quarter = Math.abs(Math.round(r.rotation / 90)) % 2 === 1
-        return 100 * r.width / (quarter ? project.height : project.width)
+        const fit = fitBox(r.rotation, false)
+        return fit.width > 0 ? 100 * r.width / fit.width : 100
     }
     function scaleAround(r, from, factor) {
         r.width = Math.max(1, from.width * factor)
@@ -137,38 +137,50 @@ Pane {
         }
     }
 
-    // Size, position and rotation presets. Shotcut's affine filter fits the
-    // picture inside the rectangle, keeping its shape, then turns the
-    // rectangle about its center.
+    // Size, position and rotation presets. MLT's affine filter draws the
+    // unrotated media inside `rect` (preserving mediaAspect), then rotates it
+    // around its center. Keeping `rect` at `mediaAspect` ensures the visual
+    // picture and its selection outline always match pixel-for-pixel.
     function mediaAspect() {
         return props.mediaWidth > 0 && props.mediaHeight > 0 ? props.mediaWidth / props.mediaHeight
-                                                             : project.width / project.height
+                                                             : project.width / Math.max(1, project.height)
+    }
+    function fitBox(rotation, cover) {
+        const W = Math.max(1, project.width), H = Math.max(1, project.height)
+        const quarter = Math.abs(Math.round(rotation / 90)) % 2 === 1
+        // Available visual bounds for the unrotated media once rotated by `rotation`.
+        const bw = quarter ? H : W, bh = quarter ? W : H
+        const a = mediaAspect()
+        let w, h
+        if (cover) {
+            if (a > bw / bh) { h = bh; w = bh * a } else { w = bw; h = bw / a }
+        } else {
+            if (a > bw / bh) { w = bw; h = bw / a } else { h = bh; w = bh * a }
+        }
+        return { x: W / 2 - w / 2, y: H / 2 - h / 2, width: w, height: h, rotation: rotation }
     }
     function applyRect(x, y, w, h, rotation) {
         project.setClipTransform(track, clip, x, y, w, h, rotation)
         done()
     }
     function fitOrFill(cover) {
-        const W = project.width, H = project.height
         const rotation = hasTransform ? clipTransform.rotation : 0
-        const quarter = Math.abs(Math.round(rotation / 90)) % 2 === 1
-        const bw = quarter ? H : W, bh = quarter ? W : H
-        let w = bw, h = bh
-        if (cover) {
-            const a = mediaAspect()
-            if (a > bw / bh) { h = bh; w = bh * a } else { w = bw; h = bw / a }
-        }
-        applyRect(W / 2 - w / 2, H / 2 - h / 2, w, h, rotation)
+        const b = fitBox(rotation, cover)
+        applyRect(b.x, b.y, b.width, b.height, rotation)
     }
     function rotate(by) {
-        const W = project.width, H = project.height
         const r = rect
-        const cx = r.x + r.width / 2, cy = r.y + r.height / 2
         let rotation = r.rotation + by
         if (rotation > 180) rotation -= 360
         if (rotation <= -180) rotation += 360
-        // A quarter turn swaps the rectangle's sides around its center.
-        applyRect(cx - r.height / 2, cy - r.width / 2, r.height, r.width, rotation)
+        const prevFit = fitBox(r.rotation, false)
+        const nextFit = fitBox(rotation, false)
+        const relScale = hasTransform && prevFit.width > 0 ? r.width / prevFit.width : 1
+        const w = nextFit.width * relScale
+        const h = nextFit.height * relScale
+        const cx = hasTransform ? r.x + r.width / 2 : project.width / 2
+        const cy = hasTransform ? r.y + r.height / 2 : project.height / 2
+        applyRect(cx - w / 2, cy - h / 2, w, h, rotation)
     }
 
     component Section: Label {

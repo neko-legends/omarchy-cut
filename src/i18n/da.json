@@ -149,5 +149,8 @@
   "Custom": "Brugerdefineret",
   "Apply": "Anvend",
   "Resolution must be between 16 and 16384 pixels.": "Opløsningen skal være mellem 16 og 16384 pixels.",
-  "The project could not be resized.": "Projektets størrelse kunne ikke ændres."
+  "The project could not be resized.": "Projektets størrelse kunne ikke ændres.",
+  "Scale preview to fit window": "Skalér forhåndsvisningen, så den passer til vinduet",
+  "Preview at 50% size": "Forhåndsvisning i 50% størrelse",
+  "Preview at 100% actual canvas pixels": "Forhåndsvisning i 100% faktiske lærredspixels"
 }

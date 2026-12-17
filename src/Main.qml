@@ -23,6 +23,19 @@ ApplicationWindow {
     property bool helpVisible: false
     // The preview can live in its own window, on another monitor.
     property bool previewDetached: false
+    // Preview zoom: Fit scales the canvas to the pane; custom zoom shows real
+    // canvas pixels (e.g. 1.0 = 100% actual size, 0.5 = 50%).
+    property bool previewFit: true
+    property real previewZoom: 1.0
+    function setPreviewFit() {
+        previewFit = true
+    }
+    function setPreviewZoom(z) {
+        const clamped = Math.max(0.10, Math.min(2.00, z))
+        previewFit = false
+        previewZoom = clamped
+        Qt.callLater(previewArea.centerPreview)
+    }
     onPreviewDetachedChanged: {
         if (previewDetached) {
             previewWindow.show()
@@ -301,6 +314,95 @@ ApplicationWindow {
                         }
                     }
                     RowLayout {
+                        visible: project.hasTimeline && !win.previewDetached
+                        spacing: 2
+                        Layout.rightMargin: 6
+                        Rectangle {
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: 18
+                            Layout.rightMargin: 4
+                            color: "#26262e"
+                        }
+                        ToolButton {
+                            text: qsTr("Fit")
+                            focusPolicy: Qt.NoFocus
+                            font.pixelSize: 12
+                            leftPadding: 7
+                            rightPadding: 7
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: qsTr("Scale preview to fit window")
+                            contentItem: Label {
+                                text: parent.text
+                                font.pixelSize: 12
+                                font.bold: win.previewFit
+                                color: win.previewFit ? theme.accent : (parent.hovered ? "#e4e4e8" : "#8c8c95")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: win.setPreviewFit()
+                        }
+                        ToolButton {
+                            text: "50%"
+                            focusPolicy: Qt.NoFocus
+                            font.pixelSize: 12
+                            leftPadding: 7
+                            rightPadding: 7
+                            readonly property bool active: !win.previewFit && Math.round(win.previewZoom * 100) === 50
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: qsTr("Preview at 50% size")
+                            contentItem: Label {
+                                text: parent.text
+                                font.pixelSize: 12
+                                font.bold: parent.active
+                                color: parent.active ? theme.accent : (parent.hovered ? "#e4e4e8" : "#8c8c95")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: win.setPreviewZoom(0.5)
+                        }
+                        ToolButton {
+                            text: "100%"
+                            focusPolicy: Qt.NoFocus
+                            font.pixelSize: 12
+                            leftPadding: 7
+                            rightPadding: 7
+                            readonly property bool active: !win.previewFit && Math.round(win.previewZoom * 100) === 100
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: qsTr("Preview at 100% actual canvas pixels")
+                            contentItem: Label {
+                                text: parent.text
+                                font.pixelSize: 12
+                                font.bold: parent.active
+                                color: parent.active ? theme.accent : (parent.hovered ? "#e4e4e8" : "#8c8c95")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: win.setPreviewZoom(1.0)
+                        }
+                        Slider {
+                            id: previewZoomSlider
+                            visible: win.width >= 940
+                            Layout.preferredWidth: 88
+                            focusPolicy: Qt.NoFocus
+                            from: 0.10
+                            to: 2.00
+                            stepSize: 0.05
+                            value: win.previewFit ? Math.max(from, Math.min(to, previewArea.fitScale)) : win.previewZoom
+                            onMoved: win.setPreviewZoom(value)
+                        }
+                        Label {
+                            visible: win.width >= 940
+                            text: Math.round(previewArea.effectiveScale * 100) + "%"
+                            color: "#8c8c95"
+                            font.pixelSize: 11
+                            Layout.preferredWidth: 36
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                    RowLayout {
                         visible: exporter.running
                         spacing: 6
                         ProgressBar {
@@ -337,27 +439,96 @@ ApplicationWindow {
                     SplitView.minimumHeight: 120
 
                 Item {
+                    id: previewArea
                     SplitView.fillWidth: true
                     SplitView.minimumWidth: 160
 
+                    readonly property real fitScale: Math.min(
+                        Math.max(1, previewFlick.width - 20) / Math.max(1, project.width),
+                        Math.max(1, previewFlick.height - 20) / Math.max(1, project.height)
+                    )
+                    readonly property real effectiveScale: Math.max(0.01, win.previewFit ? fitScale : win.previewZoom)
+                    readonly property real canvasWidth: Math.max(1, Math.round(project.width * effectiveScale))
+                    readonly property real canvasHeight: Math.max(1, Math.round(project.height * effectiveScale))
+                    readonly property bool canMoveClip: clipProps.visible && !!clipProps.props.hasVideo && !win.previewDetached
+
+                    function centerPreview() {
+                        previewFlick.contentX = Math.max(0, (previewFlick.contentWidth - previewFlick.width) / 2)
+                        previewFlick.contentY = Math.max(0, (previewFlick.contentHeight - previewFlick.height) / 2)
+                    }
+                    Connections {
+                        target: project
+                        function onProfileChanged() {
+                            if (!win.previewFit)
+                                Qt.callLater(previewArea.centerPreview)
+                        }
+                    }
+
                     Rectangle { anchors.fill: parent; color: "#08080a" }
-                    VideoOutput {
-                        id: video
+
+                    Flickable {
+                        id: previewFlick
                         anchors.fill: parent
-                        anchors.margins: 10
-                        visible: !win.previewDetached
-                        source: win.previewDetached ? null : player
-                        aspect: project.displayAspect
+                        visible: project.hasTimeline && !win.previewDetached
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: !previewArea.canMoveClip && (contentWidth > width || contentHeight > height)
+                        contentWidth: Math.max(width, previewArea.canvasWidth + 20)
+                        contentHeight: Math.max(height, previewArea.canvasHeight + 20)
+                        ScrollBar.horizontal: ScrollBar { policy: previewFlick.contentWidth > previewFlick.width ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                        ScrollBar.vertical: ScrollBar { policy: previewFlick.contentHeight > previewFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+                        VideoOutput {
+                            id: video
+                            x: Math.round((previewFlick.contentWidth - width) / 2)
+                            y: Math.round((previewFlick.contentHeight - height) / 2)
+                            width: previewArea.canvasWidth
+                            height: previewArea.canvasHeight
+                            visible: !win.previewDetached
+                            source: win.previewDetached ? null : player
+                            aspect: project.displayAspect
+                        }
+                        // Canvas boundary outline so actual canvas pixel edges are always clear.
+                        Rectangle {
+                            x: video.x + video.pictureRect.x - 1
+                            y: video.y + video.pictureRect.y - 1
+                            width: video.pictureRect.width + 2
+                            height: video.pictureRect.height + 2
+                            color: "transparent"
+                            border.color: "#383844"
+                        }
+                        // The selected clip's frame, drawn over the picture.
+                        Rectangle {
+                            visible: previewArea.canMoveClip
+                            readonly property real scale: video.pictureRect.width / Math.max(1, project.width)
+                            x: video.x + video.pictureRect.x + clipProps.rect.x * scale
+                            y: video.y + video.pictureRect.y + clipProps.rect.y * scale
+                            width: clipProps.rect.width * scale
+                            height: clipProps.rect.height * scale
+                            rotation: clipProps.rect.rotation
+                            color: "transparent"
+                            border.color: theme.accent
+                            border.width: 1
+                            opacity: 0.85
+                        }
+                    }
+
+                    WheelHandler {
+                        enabled: project.hasTimeline && !win.previewDetached
+                        acceptedModifiers: Qt.ControlModifier
+                        onWheel: event => {
+                            const step = event.angleDelta.y > 0 ? 1.15 : 1 / 1.15
+                            win.setPreviewZoom(previewArea.effectiveScale * step)
+                        }
                     }
                     TapHandler {
                         enabled: project.hasTimeline
                         onDoubleTapped: win.previewDetached = !win.previewDetached
                     }
                     // Dragging the picture moves the selected clip.
-                    readonly property bool canMoveClip: clipProps.visible && !!clipProps.props.hasVideo && !win.previewDetached
                     DragHandler {
                         target: null
-                        enabled: parent.canMoveClip
+                        enabled: previewArea.canMoveClip
                         cursorShape: Qt.SizeAllCursor
                         onActiveChanged: active ? clipProps.beginDrag() : clipProps.endDrag()
                         onTranslationChanged: {
@@ -365,20 +536,6 @@ ApplicationWindow {
                                 clipProps.moveBy(translation.x * project.width / video.pictureRect.width,
                                                  translation.y * project.height / video.pictureRect.height)
                         }
-                    }
-                    // The selected clip's frame, drawn over the picture.
-                    Rectangle {
-                        visible: parent.canMoveClip
-                        readonly property real scale: video.pictureRect.width / Math.max(1, project.width)
-                        x: video.x + video.pictureRect.x + clipProps.rect.x * scale
-                        y: video.y + video.pictureRect.y + clipProps.rect.y * scale
-                        width: clipProps.rect.width * scale
-                        height: clipProps.rect.height * scale
-                        rotation: clipProps.rect.rotation
-                        color: "transparent"
-                        border.color: theme.accent
-                        border.width: 1
-                        opacity: 0.8
                     }
                     Column {
                         anchors.centerIn: parent
@@ -395,15 +552,6 @@ ApplicationWindow {
                             text: qsTr("Press P or double-click here to bring it back.")
                             color: "#8c8c95"
                         }
-                    }
-                    Rectangle {
-                        visible: project.hasTimeline && !win.previewDetached
-                        x: video.x + video.pictureRect.x - 1
-                        y: video.y + video.pictureRect.y - 1
-                        width: video.pictureRect.width + 2
-                        height: video.pictureRect.height + 2
-                        color: "transparent"
-                        border.color: "#1f1f24"
                     }
                     Column {
                         anchors.centerIn: parent
